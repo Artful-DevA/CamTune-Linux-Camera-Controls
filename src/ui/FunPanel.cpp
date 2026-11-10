@@ -218,7 +218,10 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
     fl->addWidget(groupLabel(tr("Looks")));
     m_looks = new TileGrid(3, QSize(kThumbW, kThumbH));
     fl->addWidget(m_looks);
-    fl->addWidget(groupLabel(tr("Silly (follows your head)")));
+    fl->addWidget(groupLabel(tr("Creative")));
+    m_creative = new TileGrid(3, QSize(kThumbW, kThumbH));
+    fl->addWidget(m_creative);
+    fl->addWidget(groupLabel(tr("Distortions (follow your head)")));
     m_silly = new TileGrid(3, QSize(kThumbW, kThumbH));
     fl->addWidget(m_silly);
     fl->addWidget(groupLabel(tr("My Looks")));
@@ -236,18 +239,6 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
     });
     v->addWidget(filters);
 
-    // --- Stickers ----------------------------------------------------------
-    auto *stickers = new Section(tr("Head Sticker"));
-    auto *sl = stickers->contentLayout();
-    m_stickers = new TileGrid(3, QSize(kThumbW, kThumbH));
-    sl->addWidget(m_stickers);
-    auto *stickerBtn = addButton(tr("Add Your Own Sticker…"));
-    sl->addWidget(buttonRow(stickerBtn, tr("Stickers sit on top of your head and follow you. Use a PNG with a "
-                                          "transparent background; its bottom edge sits on your head.")));
-    m_stickerSize = new SliderRow(tr("Size"), 0.5, 2, 1, 0, QStringLiteral(" %"), 100);
-    sl->addWidget(m_stickerSize);
-    v->addWidget(stickers);
-
     // --- Overlay -----------------------------------------------------------
     auto *overlay = new Section(tr("Overlay"), false);
     auto *ol = overlay->contentLayout();
@@ -260,11 +251,10 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
     v->addStretch(1);
 
     rebuildFilters();
-    rebuildStickers();
     rebuildOverlays();
 
     auto chooseFilter = [this](TileGrid *source, const QString &id) {
-        for (TileGrid *g : {m_looks, m_silly, m_myLooks})
+        for (TileGrid *g : {m_looks, m_creative, m_silly, m_myLooks})
             if (g != source)
                 g->setCurrent(QString());
         cam::EffectParams e = m_controller.effects();
@@ -278,7 +268,7 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
             e.filterStrength = 0.7;
         m_controller.setEffects(e);
     };
-    for (TileGrid *g : {m_looks, m_silly, m_myLooks})
+    for (TileGrid *g : {m_looks, m_creative, m_silly, m_myLooks})
         connect(g, &TileGrid::chosen, this, [chooseFilter, g](const QString &id) { chooseFilter(g, id); });
     connect(m_myLooks, &TileGrid::removeRequested, this, [this](const QString &id) {
         const QString path = id.mid(5);
@@ -300,30 +290,6 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
         m_controller.setEffects(e);
     });
     connect(importBtn, &QPushButton::clicked, this, &FunPanel::importLook);
-
-    connect(m_stickers, &TileGrid::chosen, this, [this](const QString &id) {
-        cam::EffectParams e = m_controller.effects();
-        e.sticker = id.toStdString();
-        m_controller.setEffects(e);
-    });
-    connect(m_stickers, &TileGrid::removeRequested, this, [this](const QString &id) {
-        if (QString::fromStdString(m_controller.effects().sticker) == id) {
-            cam::EffectParams e = m_controller.effects();
-            e.sticker.clear();
-            m_controller.setEffects(e);
-        }
-        app::fun::removeFromLibrary(app::fun::Library::Stickers, id);
-        rebuildStickers();
-        syncFromModel();
-    });
-    connect(m_stickerSize, &SliderRow::valueChanged, this, [this](double s) {
-        if (m_syncing)
-            return;
-        cam::EffectParams e = m_controller.effects();
-        e.stickerScale = s;
-        m_controller.setEffects(e);
-    });
-    connect(stickerBtn, &QPushButton::clicked, this, &FunPanel::addSticker);
 
     connect(m_overlays, &TileGrid::chosen, this, [this](const QString &id) {
         cam::EffectParams e = m_controller.effects();
@@ -348,16 +314,23 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
 
 void FunPanel::rebuildFilters()
 {
-    static const FunFilter looks[] = {FunFilter::None,   FunFilter::Mono,    FunFilter::Sepia,
-                                      FunFilter::OldFilm, FunFilter::Comic,  FunFilter::Sketch,
-                                      FunFilter::Neon,   FunFilter::Pixel,   FunFilter::Thermal,
-                                      FunFilter::NightVision, FunFilter::Glitch, FunFilter::Negative};
+    // Subtle, professional looks first; stylised ones under "Creative".
+    static const FunFilter looks[] = {FunFilter::None,     FunFilter::Vivid,     FunFilter::Warm,
+                                      FunFilter::Cool,     FunFilter::Matte,     FunFilter::Cinematic,
+                                      FunFilter::Airy,     FunFilter::SoftGlow,  FunFilter::Vintage,
+                                      FunFilter::Mono,     FunFilter::Noir,      FunFilter::Sepia};
+    static const FunFilter creative[] = {FunFilter::OldFilm, FunFilter::Comic,  FunFilter::Sketch,
+                                         FunFilter::Neon,    FunFilter::Pixel,  FunFilter::Halftone,
+                                         FunFilter::Thermal, FunFilter::NightVision, FunFilter::Glitch,
+                                         FunFilter::Negative};
     static const FunFilter silly[] = {FunFilter::BigHead, FunFilter::TinyHead,   FunFilter::Swirl,
                                       FunFilter::Funhouse, FunFilter::MirrorTwin, FunFilter::Squish};
     if (!m_looks->contains(filterId(FunFilter::None))) {
         for (FunFilter f : looks)
             m_looks->addTile(filterId(f), app::fun::filterName(f),
                              f == FunFilter::None ? noneThumbnail() : filterThumbnail(f));
+        for (FunFilter f : creative)
+            m_creative->addTile(filterId(f), app::fun::filterName(f), filterThumbnail(f));
         for (FunFilter f : silly)
             m_silly->addTile(filterId(f), app::fun::filterName(f), filterThumbnail(f));
     }
@@ -370,18 +343,6 @@ void FunPanel::rebuildFilters()
                            ok ? filterThumbnail(FunFilter::CustomLook, lut) : noneThumbnail(), true,
                            ok ? QFileInfo(path).fileName() : QString::fromStdString(err));
     }
-}
-
-void FunPanel::rebuildStickers()
-{
-    m_stickers->clear();
-    m_stickers->addTile(QString(), tr("None"), noneThumbnail());
-    for (const auto &item : app::fun::builtinStickers())
-        m_stickers->addTile(app::fun::builtinStickerRef(item.id), item.name,
-                            imageThumbnail(app::fun::builtinSticker(item.id), false));
-    for (const QString &path : app::fun::libraryFiles(app::fun::Library::Stickers))
-        m_stickers->addTile(path, QFileInfo(path).completeBaseName(), imageThumbnail(loadThumb(path), true), true,
-                            QFileInfo(path).fileName());
 }
 
 void FunPanel::rebuildOverlays()
@@ -399,14 +360,10 @@ void FunPanel::syncFromModel()
     const cam::EffectParams &e = m_controller.effects();
     const QString current = e.filter == FunFilter::CustomLook ? lookId(QString::fromStdString(e.lookPath))
                                                               : filterId(e.filter);
-    for (TileGrid *g : {m_looks, m_silly, m_myLooks})
+    for (TileGrid *g : {m_looks, m_creative, m_silly, m_myLooks})
         g->setCurrent(g->contains(current) ? current : QString());
     m_strength->setValue(e.filterStrength);
     m_strength->setEnabled(e.filter != FunFilter::None && e.filter != FunFilter::MirrorTwin);
-    const QString sticker = QString::fromStdString(e.sticker);
-    m_stickers->setCurrent(sticker);
-    m_stickerSize->setValue(e.stickerScale);
-    m_stickerSize->setEnabled(!sticker.isEmpty());
     m_overlays->setCurrent(QString::fromStdString(e.overlayPath));
     m_syncing = false;
 }
@@ -445,23 +402,6 @@ void FunPanel::importLook()
     cam::EffectParams e = m_controller.effects();
     e.filter = FunFilter::CustomLook;
     e.lookPath = stored.toStdString();
-    m_controller.setEffects(e);
-}
-
-void FunPanel::addSticker()
-{
-    const QString file = pickFile(this, tr("Add Sticker"), tr("Images (*.png *.webp *.jpg *.jpeg *.bmp)"));
-    if (file.isEmpty())
-        return;
-    QString error;
-    const QString stored = app::fun::importToLibrary(app::fun::Library::Stickers, file, &error);
-    if (stored.isEmpty()) {
-        QMessageBox::warning(this, tr("Add Sticker"), error);
-        return;
-    }
-    rebuildStickers();
-    cam::EffectParams e = m_controller.effects();
-    e.sticker = stored.toStdString();
     m_controller.setEffects(e);
 }
 

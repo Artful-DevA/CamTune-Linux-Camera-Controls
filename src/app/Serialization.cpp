@@ -152,8 +152,6 @@ QJsonObject toJson(const cam::EffectParams &e)
                        {"filter", int(e.filter)},
                        {"filterStrength", e.filterStrength},
                        {"look", QString::fromStdString(e.lookPath)},
-                       {"sticker", QString::fromStdString(e.sticker)},
-                       {"stickerScale", e.stickerScale},
                        {"overlay", QString::fromStdString(e.overlayPath)}};
 }
 
@@ -178,8 +176,6 @@ cam::EffectParams effectsFromJson(const QJsonObject &o)
     e.filter = cam::FunFilter(int(num(o, "filter", 0, 0, int(cam::FunFilter::Count) - 1)));
     e.filterStrength = num(o, "filterStrength", e.filterStrength, 0, 1);
     e.lookPath = str(o, "look").toStdString();
-    e.sticker = str(o, "sticker").toStdString();
-    e.stickerScale = num(o, "stickerScale", e.stickerScale, 0.5, 2);
     e.overlayPath = str(o, "overlay").toStdString();
     return e;
 }

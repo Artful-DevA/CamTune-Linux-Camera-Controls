@@ -27,7 +27,7 @@ struct HeadPosition {
 // Estimates the head from a person mask (255 = person, luma resolution).
 HeadPosition findHead(const uint8_t *mask, int w, int h);
 
-// Fun filters, head stickers, custom looks and overlays (see EffectParams).
+// Picture filters, distortions, custom looks and overlays (see EffectParams).
 // Not thread-safe; owned by the processing thread.
 class FunRenderer {
 public:
@@ -43,9 +43,7 @@ private:
     void applyLook(Frame &f, ThreadPool &pool);
     void applyDistortion(Frame &f, ThreadPool &pool);
     void applyCustomLook(Frame &f, ThreadPool &pool);
-    void drawSticker(Frame &f, ThreadPool &pool);
     void drawOverlay(Frame &f, ThreadPool &pool);
-    void prepareSticker();
     void prepareOverlay(int w, int h);
     void prepareLookTable();
 
@@ -59,11 +57,6 @@ private:
     std::vector<uint8_t> m_copy[3]; // source planes for warps / neighbourhood filters
     std::vector<uint8_t> m_tmp;
     GaussianBlur m_blur;
-
-    // Sticker converted to Y, U, V, A at its own resolution.
-    const RgbaImage *m_stickerSrc = nullptr;
-    int m_stickerW = 0, m_stickerH = 0;
-    std::vector<uint8_t> m_stickerPlanes[4];
 
     // Overlay converted at frame resolution.
     const RgbaImage *m_overlaySrc = nullptr;

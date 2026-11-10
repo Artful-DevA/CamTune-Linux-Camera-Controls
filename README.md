@@ -26,8 +26,8 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
   it has zoom, fit, Mirror and Flip.
 - **Inspector (right):** an icon rail switches between *Picture* (light, color,
   detail) · *Framing* (transform, orientation, aspect, crop) · *Background* (blur
-  or replace behind you, picture gallery, green screen…) · *Fun* (filters,
-  stickers, overlays, custom looks) · *Camera* (capture format and the
+  or replace behind you, picture gallery, green screen…) · *Filters* (looks,
+  creative styles, distortions, overlays, custom looks) · *Camera* (capture format and the
   settings stored in the webcam) · *Output* (virtual camera resolution and frame
   rate). Every section collapses and has its own reset.
 - **Status bar:** camera state, input format/fps, virtual camera state and
@@ -68,14 +68,14 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
   solid color or a picture from the gallery: seven built-in backgrounds plus
   your own images (**Add Your Own Image…** copies them into
   `~/.local/share/CamTune/backgrounds`).
-- **Fun page** – filters (Black & White, Sepia, Old Film, Comic, Sketch, Neon,
-  Pixel Art, Thermal, Night Vision, Glitch, Negative), silly face effects that
-  follow your head (Big Head, Tiny Head, Swirl, Funhouse, Mirror Twin, Squish),
-  head stickers (party hat, crown, cat or bunny ears, halo, devil horns, or
-  your own transparent PNG), full-frame overlays (frames, logos), and your own
-  color looks from `.cube` LUT files. Everything is local; head tracking reuses
-  the person detection. Your stickers, overlays and looks live in
-  `~/.local/share/CamTune/`.
+- **Filters page** – professional looks (Vivid, Warm, Cool, Matte, Cinematic,
+  Bright & Airy, Soft Glow, Vintage, Black & White, Noir, Sepia), creative
+  styles (Old Film, Comic, Sketch, Neon, Pixel Art, Halftone, Thermal, Night
+  Vision, Glitch, Negative), distortions that follow your head (Big Head, Tiny
+  Head, Swirl, Funhouse, Mirror Twin, Squish), full-frame overlays (frames,
+  logos) and your own color looks from `.cube` LUT files, each with a strength
+  slider. Everything is local; head tracking reuses the person detection. Your
+  overlays and looks live in `~/.local/share/CamTune/`.
 - **Effects without AI** – blur the entire image, blur drawn regions, keep a
   drawn ellipse/rectangle sharp, a fixed mask image, or chroma key (with color
   picker). Depth-camera masking is not implemented.

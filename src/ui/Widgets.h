@@ -101,7 +101,7 @@ QLabel *hintLabel(const QString &text);
 QToolButton *iconButton(const QIcon &icon, const QString &tooltip, bool checkable = false);
 
 // A grid of picture tiles (thumbnail + name) with one selected tile, used for
-// filters, stickers and backgrounds. The user's own items can be removed from
+// filters, overlays and backgrounds. The user's own items can be removed from
 // the right-click menu.
 class TileGrid : public QWidget {
     Q_OBJECT

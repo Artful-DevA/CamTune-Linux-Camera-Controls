@@ -22,182 +22,6 @@ namespace {
 
 QString tr(const char *s) { return QCoreApplication::translate("FunAssets", s); }
 
-QImage canvas(int w, int h)
-{
-    QImage img(w, h, QImage::Format_ARGB32_Premultiplied);
-    img.fill(Qt::transparent);
-    return img;
-}
-
-QImage drawPartyHat()
-{
-    QImage img = canvas(400, 440);
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing);
-    QPainterPath cone;
-    cone.moveTo(200, 40);
-    cone.lineTo(345, 420);
-    cone.quadTo(200, 450, 55, 420);
-    cone.closeSubpath();
-    p.setClipPath(cone);
-    const QColor stripes[] = {QColor(0xff, 0x4f, 0x9a), QColor(0xff, 0xd2, 0x3f), QColor(0x3f, 0xc8, 0xff)};
-    for (int i = -6; i < 14; ++i) {
-        QPainterPath band;
-        band.moveTo(-100, i * 55);
-        band.lineTo(500, i * 55 - 160);
-        band.lineTo(500, i * 55 - 105);
-        band.lineTo(-100, i * 55 + 55);
-        band.closeSubpath();
-        p.fillPath(band, stripes[(i + 30) % 3]);
-    }
-    // Confetti dots.
-    QRandomGenerator rng(7);
-    for (int i = 0; i < 40; ++i) {
-        p.setBrush(QColor::fromHsv(rng.bounded(360), 160, 255));
-        p.setPen(Qt::NoPen);
-        p.drawEllipse(QPointF(60 + rng.bounded(280), 60 + rng.bounded(360)), 6, 6);
-    }
-    p.setClipping(false);
-    p.setPen(QPen(QColor(0, 0, 0, 70), 4));
-    p.setBrush(Qt::NoBrush);
-    p.drawPath(cone);
-    // Pom-pom.
-    QRadialGradient pom(QPointF(192, 32), 40);
-    pom.setColorAt(0, Qt::white);
-    pom.setColorAt(1, QColor(0xff, 0xe0, 0xf0));
-    p.setBrush(pom);
-    p.setPen(Qt::NoPen);
-    p.drawEllipse(QPointF(200, 40), 36, 36);
-    return img;
-}
-
-QImage drawCrown()
-{
-    QImage img = canvas(400, 270);
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing);
-    QPainterPath crown;
-    crown.moveTo(30, 250);
-    crown.lineTo(20, 80);
-    crown.lineTo(105, 160);
-    crown.lineTo(150, 40);
-    crown.lineTo(200, 140);
-    crown.lineTo(250, 40);
-    crown.lineTo(295, 160);
-    crown.lineTo(380, 80);
-    crown.lineTo(370, 250);
-    crown.closeSubpath();
-    QLinearGradient gold(0, 40, 0, 250);
-    gold.setColorAt(0, QColor(0xff, 0xe9, 0x7a));
-    gold.setColorAt(0.5, QColor(0xf5, 0xb8, 0x16));
-    gold.setColorAt(1, QColor(0xc8, 0x86, 0x00));
-    p.setBrush(gold);
-    p.setPen(QPen(QColor(0x8a, 0x5a, 0x00), 5));
-    p.drawPath(crown);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0xc8, 0x86, 0x00));
-    p.drawRect(QRectF(30, 200, 340, 18));
-    const QPointF tips[] = {{20, 80}, {150, 40}, {250, 40}, {380, 80}};
-    for (const QPointF &t : tips) {
-        p.setBrush(QColor(0xff, 0xf3, 0xc0));
-        p.drawEllipse(t, 14, 14);
-    }
-    const QColor gems[] = {QColor(0xe0, 0x1e, 0x4c), QColor(0x1e, 0x88, 0xe5), QColor(0x2e, 0xc2, 0x6d)};
-    for (int i = 0; i < 3; ++i) {
-        p.setBrush(gems[i]);
-        p.setPen(QPen(QColor(255, 255, 255, 150), 3));
-        p.drawEllipse(QPointF(110 + i * 90, 190), 20, 24);
-    }
-    return img;
-}
-
-QImage drawEars(bool bunny)
-{
-    QImage img = canvas(400, bunny ? 430 : 230);
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing);
-    const QColor outer = bunny ? QColor(0xf4, 0xf4, 0xf6) : QColor(0x3a, 0x30, 0x2c);
-    const QColor inner = QColor(0xff, 0xa8, 0xc5);
-    for (int side = 0; side < 2; ++side) {
-        p.save();
-        if (side == 1) {
-            p.translate(400, 0);
-            p.scale(-1, 1);
-        }
-        if (bunny) {
-            p.translate(110, 230);
-            p.rotate(-12);
-            p.setBrush(outer);
-            p.setPen(QPen(QColor(0, 0, 0, 60), 4));
-            p.drawEllipse(QRectF(-55, -225, 110, 420));
-            p.setPen(Qt::NoPen);
-            p.setBrush(inner);
-            p.drawEllipse(QRectF(-30, -185, 60, 330));
-        } else {
-            QPainterPath ear;
-            ear.moveTo(50, 225);
-            ear.lineTo(95, 20);
-            ear.lineTo(185, 200);
-            ear.closeSubpath();
-            p.setBrush(outer);
-            p.setPen(QPen(QColor(0, 0, 0, 70), 4));
-            p.drawPath(ear);
-            QPainterPath in;
-            in.moveTo(80, 205);
-            in.lineTo(100, 75);
-            in.lineTo(155, 190);
-            in.closeSubpath();
-            p.setPen(Qt::NoPen);
-            p.setBrush(inner);
-            p.drawPath(in);
-        }
-        p.restore();
-    }
-    return img;
-}
-
-QImage drawHalo()
-{
-    QImage img = canvas(400, 270);
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing);
-    for (int glow = 6; glow >= 0; --glow) {
-        p.setPen(QPen(QColor(0xff, 0xe6, 0x80, glow == 0 ? 255 : 24), 18 + glow * 6));
-        p.setBrush(Qt::NoBrush);
-        p.drawEllipse(QRectF(60, 40, 280, 70));
-    }
-    p.setPen(QPen(QColor(0xff, 0xfa, 0xe0), 6));
-    p.drawEllipse(QRectF(60, 40, 280, 70));
-    return img;
-}
-
-QImage drawHorns()
-{
-    QImage img = canvas(400, 230);
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing);
-    for (int side = 0; side < 2; ++side) {
-        p.save();
-        if (side == 1) {
-            p.translate(400, 0);
-            p.scale(-1, 1);
-        }
-        QPainterPath horn;
-        horn.moveTo(55, 225);
-        horn.cubicTo(20, 150, 30, 60, 85, 15);
-        horn.cubicTo(80, 80, 110, 150, 165, 205);
-        horn.closeSubpath();
-        QLinearGradient red(0, 15, 0, 225);
-        red.setColorAt(0, QColor(0xff, 0x5a, 0x4a));
-        red.setColorAt(1, QColor(0xa8, 0x10, 0x18));
-        p.setBrush(red);
-        p.setPen(QPen(QColor(0x60, 0x00, 0x08), 4));
-        p.drawPath(horn);
-        p.restore();
-    }
-    return img;
-}
-
 QImage drawBackground(const QString &id, int w, int h)
 {
     QImage img(w, h, QImage::Format_RGB32);
@@ -333,7 +157,6 @@ QString kindDirName(Library kind)
 {
     switch (kind) {
     case Library::Backgrounds: return QStringLiteral("backgrounds");
-    case Library::Stickers: return QStringLiteral("stickers");
     case Library::Overlays: return QStringLiteral("overlays");
     case Library::Looks: return QStringLiteral("looks");
     }
@@ -357,41 +180,6 @@ QString dataRoot()
 }
 
 } // namespace
-
-QList<Item> builtinStickers()
-{
-    return {{QStringLiteral("partyhat"), tr("Party Hat")}, {QStringLiteral("crown"), tr("Crown")},
-            {QStringLiteral("catears"), tr("Cat Ears")},   {QStringLiteral("bunny"), tr("Bunny Ears")},
-            {QStringLiteral("halo"), tr("Halo")},          {QStringLiteral("horns"), tr("Devil Horns")}};
-}
-
-QImage builtinSticker(const QString &id)
-{
-    if (id == QLatin1String("partyhat"))
-        return drawPartyHat();
-    if (id == QLatin1String("crown"))
-        return drawCrown();
-    if (id == QLatin1String("catears"))
-        return drawEars(false);
-    if (id == QLatin1String("bunny"))
-        return drawEars(true);
-    if (id == QLatin1String("halo"))
-        return drawHalo();
-    if (id == QLatin1String("horns"))
-        return drawHorns();
-    return {};
-}
-
-QString builtinStickerRef(const QString &id) { return QStringLiteral("builtin:") + id; }
-
-QImage loadSticker(const QString &ref)
-{
-    if (ref.startsWith(QLatin1String("builtin:")))
-        return builtinSticker(ref.mid(8));
-    QImageReader reader(ref);
-    reader.setAutoTransform(true);
-    return reader.read();
-}
 
 QList<Item> builtinBackgrounds()
 {
@@ -520,6 +308,16 @@ QString filterName(cam::FunFilter f)
     case F::MirrorTwin: return tr("Mirror Twin");
     case F::Squish: return tr("Squish");
     case F::CustomLook: return tr("Custom Look");
+    case F::Vivid: return tr("Vivid");
+    case F::Warm: return tr("Warm");
+    case F::Cool: return tr("Cool");
+    case F::Matte: return tr("Matte");
+    case F::Cinematic: return tr("Cinematic");
+    case F::Noir: return tr("Noir");
+    case F::Airy: return tr("Bright & Airy");
+    case F::SoftGlow: return tr("Soft Glow");
+    case F::Vintage: return tr("Vintage");
+    case F::Halftone: return tr("Halftone");
     case F::Count: break;
     }
     return QString();

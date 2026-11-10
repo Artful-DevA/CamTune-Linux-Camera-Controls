@@ -12,7 +12,7 @@ namespace ui {
 class SliderRow;
 class TileGrid;
 
-// Inspector page with fun filters, head stickers, custom looks and overlays.
+// Inspector "Filters" page: picture filters, distortions, custom looks and overlays.
 class FunPanel : public QWidget {
     Q_OBJECT
 public:
@@ -22,21 +22,18 @@ public:
 
 private:
     void rebuildFilters();
-    void rebuildStickers();
     void rebuildOverlays();
     void importLook();
-    void addSticker();
     void addOverlay();
 
     app::CameraController &m_controller;
     bool m_syncing = false;
 
     TileGrid *m_looks;
+    TileGrid *m_creative;
     TileGrid *m_silly;
     TileGrid *m_myLooks;
     SliderRow *m_strength;
-    TileGrid *m_stickers;
-    SliderRow *m_stickerSize;
     TileGrid *m_overlays;
 };
 

@@ -320,7 +320,6 @@ Preset CameraController::capturePreset(const QString &name, bool framing, bool c
     p.effects.backgroundImage.reset();
     p.effects.maskImage.reset();
     p.effects.look.reset();
-    p.effects.stickerImage.reset();
     p.effects.overlayImage.reset();
     return p;
 }
@@ -409,18 +408,6 @@ void CameraController::prepareEffectImages()
         m_preparedLook = look;
         changed = true;
     }
-    const QString sticker = QString::fromStdString(m_effects.sticker);
-    if (sticker.isEmpty()) {
-        changed |= bool(m_sticker);
-        m_sticker.reset();
-        m_preparedSticker.clear();
-    } else if (sticker != m_preparedSticker) {
-        m_sticker = fun::toRgba(fun::loadSticker(sticker), 512);
-        if (!m_sticker)
-            Q_EMIT controlError(tr("Could not load the sticker “%1”.").arg(QFileInfo(sticker).fileName()));
-        m_preparedSticker = sticker;
-        changed = true;
-    }
     const QString overlay = QString::fromStdString(m_effects.overlayPath);
     if (overlay.isEmpty()) {
         changed |= bool(m_overlay);
@@ -438,7 +425,6 @@ void CameraController::prepareEffectImages()
     m_preparedH = h;
 
     m_effects.look = m_look;
-    m_effects.stickerImage = m_sticker;
     m_effects.overlayImage = m_overlay;
     m_effects.backgroundImage = m_bgFrame;
     m_effects.maskImage = m_maskData;

@@ -741,35 +741,112 @@ TEST(fun_filters_run)
     CHECK(!fun.active());
 }
 
-TEST(sticker_and_overlay_placement)
+// Each look moves the picture in the direction its name promises.
+TEST(look_filters_behave)
+{
+    const int w = 128, h = 96;
+    ThreadPool pool(2);
+    Frame src;
+    src.allocI420(w, h);
+    renderTestPattern(src, 2);
+    auto run = [&](FunFilter filter) {
+        auto f = std::make_shared<Frame>();
+        f->allocI420(w, h);
+        std::memcpy(f->plane[0], src.plane[0], src.i420Size());
+        EffectParams e;
+        e.filter = filter;
+        e.filterStrength = 1.0;
+        FunRenderer fun;
+        fun.setParams(e);
+        fun.apply(*f, pool, nullptr);
+        return f;
+    };
+    struct Stats {
+        double y = 0, u = 0, v = 0, chroma = 0;
+        int minY = 255;
+    };
+    auto stats = [&](const Frame &f) {
+        Stats st;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const int yv = f.plane[0][size_t(y) * f.stride[0] + x];
+                st.y += yv;
+                st.minY = std::min(st.minY, yv);
+            }
+        for (int y = 0; y < h / 2; ++y)
+            for (int x = 0; x < w / 2; ++x) {
+                const int u = f.plane[1][size_t(y) * f.stride[1] + x], v = f.plane[2][size_t(y) * f.stride[2] + x];
+                st.u += u;
+                st.v += v;
+                st.chroma += std::hypot(u - 128.0, v - 128.0);
+            }
+        const double nl = double(w) * h, nc = nl / 4;
+        st.y /= nl;
+        st.u /= nc;
+        st.v /= nc;
+        st.chroma /= nc;
+        return st;
+    };
+    const Stats base = stats(src);
+    const Stats warm = stats(*run(FunFilter::Warm));
+    CHECK(warm.v > base.v + 5 && warm.u < base.u - 5);
+    const Stats cool = stats(*run(FunFilter::Cool));
+    CHECK(cool.u > base.u + 5 && cool.v < base.v - 3);
+    const Stats vivid = stats(*run(FunFilter::Vivid));
+    CHECK(vivid.chroma > base.chroma * 1.15);
+    const Stats noir = stats(*run(FunFilter::Noir));
+    CHECK(noir.chroma < 1.0);
+    const Stats matte = stats(*run(FunFilter::Matte));
+    CHECK(matte.minY >= 16 + 20 && matte.chroma < base.chroma);
+    const Stats airy = stats(*run(FunFilter::Airy));
+    CHECK(airy.y > base.y + 5);
+    const Stats vintage = stats(*run(FunFilter::Vintage));
+    CHECK(vintage.chroma < base.chroma * 1.1 && vintage.minY > 16 + 10);
+
+    // Soft glow only ever brightens.
+    auto glow = run(FunFilter::SoftGlow);
+    bool darker = false;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            darker |= glow->plane[0][size_t(y) * glow->stride[0] + x] + 1 < src.plane[0][size_t(y) * src.stride[0] + x];
+    CHECK(!darker);
+
+    // Cinematic: dark areas lean teal (U up, V down) and bright areas warm.
+    Frame grad;
+    grad.allocI420(w, h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            grad.plane[0][size_t(y) * grad.stride[0] + x] = uint8_t(16 + 219 * x / (w - 1));
+    std::memset(grad.plane[1], 128, size_t(grad.stride[1]) * (h / 2));
+    std::memset(grad.plane[2], 128, size_t(grad.stride[2]) * (h / 2));
+    {
+        EffectParams e;
+        e.filter = FunFilter::Cinematic;
+        e.filterStrength = 1.0;
+        FunRenderer fun;
+        fun.setParams(e);
+        fun.apply(grad, pool, nullptr);
+        const int row = h / 4;
+        CHECK(grad.plane[1][size_t(row) * grad.stride[1] + 2] > 132);           // shadows: more blue
+        CHECK(grad.plane[2][size_t(row) * grad.stride[2] + 2] < 124);           // shadows: less red
+        CHECK(grad.plane[2][size_t(row) * grad.stride[2] + w / 2 - 3] > 132);   // highlights: warmer
+    }
+
+    // Halftone: light areas become paper, dark areas ink dots.
+    auto dots = run(FunFilter::Halftone);
+    int paper = 0, ink = 0;
+    for (size_t i = 0; i < size_t(w) * h; ++i) {
+        const int yv = dots->plane[0][i];
+        paper += yv > 200;
+        ink += yv < 60;
+    }
+    CHECK(paper > w * h / 10 && ink > w * h / 20);
+}
+
+TEST(overlay_placement)
 {
     const int w = 160, h = 120;
     ThreadPool pool(2);
-    std::vector<uint8_t> mask(size_t(w) * h, 0);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const double dx = x - 50, dy = y - 60;
-            if (dx * dx + dy * dy < 14 * 14 || (y > 80 && std::abs(x - 50) < 40))
-                mask[size_t(y) * w + x] = 255;
-        }
-    auto sticker = std::make_shared<RgbaImage>();
-    sticker->width = 20;
-    sticker->height = 10;
-    sticker->pixels.assign(200, 0xffff0000u); // opaque red
-    EffectParams e;
-    e.stickerImage = sticker;
-    FunRenderer fun;
-    fun.setParams(e);
-    CHECK(fun.active() && fun.needsHead());
-    Frame f;
-    f.allocI420(w, h);
-    std::memset(f.plane[0], 16, size_t(w) * h);
-    std::memset(f.plane[1], 128, size_t(w / 2) * (h / 2) * 2);
-    fun.apply(f, pool, mask.data());
-    // Red sits just above the head (top at y=46), centred on x=50; not elsewhere.
-    CHECK(f.plane[2][size_t(22) * f.stride[2] + 25] > 200); // V high = red, at luma (50, 44)
-    CHECK(f.plane[2][size_t(22) * f.stride[2] + 60] == 128); // far right untouched
-
     // Full-frame overlay: opaque white left half, transparent right half.
     auto overlay = std::make_shared<RgbaImage>();
     overlay->width = 2;

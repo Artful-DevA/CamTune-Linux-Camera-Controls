@@ -18,7 +18,7 @@ void argbToYuv(uint32_t argb, uint8_t &y, uint8_t &u, uint8_t &v);
 
 // Background effects: whole-frame blur, blurred regions, manual foreground
 // shape, fixed mask image, chroma key and (optional, local) person detection;
-// then the fun filters, stickers and overlays (FunRenderer).
+// then the picture filters, distortions and overlays (FunRenderer).
 class EffectsRenderer {
 public:
     void setParams(const EffectParams &p);

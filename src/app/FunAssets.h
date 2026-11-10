@@ -17,13 +17,6 @@ struct Item {
     QString name; // shown to the user
 };
 
-// Built-in head stickers, drawn in code. The bottom edge of each image is the
-// line that sits on the top of the head.
-QList<Item> builtinStickers();
-QImage builtinSticker(const QString &id);
-// EffectParams::sticker value for a built-in sticker.
-QString builtinStickerRef(const QString &id);
-
 // Built-in backgrounds, drawn in code and cached as PNG files so they can be
 // used like any other background image.
 QList<Item> builtinBackgrounds();
@@ -33,7 +26,7 @@ QImage builtinBackgroundPreview(const QString &id, int width, int height);
 QString builtinBackgroundId(const QString &path);
 
 // The user's own files, kept in ~/.local/share/CamTune/<kind>.
-enum class Library { Backgrounds, Stickers, Overlays, Looks };
+enum class Library { Backgrounds, Overlays, Looks };
 QString libraryDir(Library kind);
 QStringList libraryFiles(Library kind);
 // Copies a file into the library (keeping it there even if the original moves).
@@ -43,13 +36,11 @@ bool removeFromLibrary(Library kind, const QString &path);
 // Whether a path is inside the library for `kind`.
 bool inLibrary(Library kind, const QString &path);
 
-// Display names for the fun filters.
+// Display names for the filters.
 QString filterName(cam::FunFilter f);
 
 // Converts a QImage to straight ARGB for the renderer, limiting its size.
 std::shared_ptr<cam::RgbaImage> toRgba(const QImage &image, int maxDimension);
 
-// Loads the sticker named by EffectParams::sticker.
-QImage loadSticker(const QString &ref);
 
 } // namespace app::fun

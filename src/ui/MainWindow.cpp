@@ -480,7 +480,7 @@ QWidget *MainWindow::buildInspector()
         {icons::Name::Picture, tr("Picture"), buildPicturePage()},
         {icons::Name::Framing, tr("Framing"), buildFramingPage()},
         {icons::Name::Background, tr("Background"), bg},
-        {icons::Name::Fun, tr("Fun"), new FunPanel(m_ctl)},
+        {icons::Name::Fun, tr("Filters"), new FunPanel(m_ctl)},
         {icons::Name::Camera, tr("Camera"), buildCameraPage()},
         {icons::Name::Output, tr("Output"), buildOutputPage()},
     };

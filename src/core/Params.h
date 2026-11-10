@@ -94,6 +94,8 @@ enum class FunFilter : int {
     BigHead, TinyHead, Swirl, Funhouse, MirrorTwin, Squish,
     // A user-supplied .cube color look (EffectParams::lookPath)
     CustomLook,
+    // Added in 0.3.1 (appended so saved settings keep their meaning)
+    Vivid, Warm, Cool, Matte, Cinematic, Noir, Airy, SoftGlow, Vintage, Halftone,
     Count
 };
 
@@ -129,8 +131,6 @@ struct EffectParams {
     FunFilter filter = FunFilter::None;
     double filterStrength = 0.7;        // 0 .. 1
     std::string lookPath;               // .cube file for FunFilter::CustomLook
-    std::string sticker;                // "" none, "builtin:<id>" or an image path
-    double stickerScale = 1.0;          // 0.5 .. 2, relative to the head width
     std::string overlayPath;            // full-frame image drawn on top (transparency respected)
 
     // Prepared by the UI layer at the current output size (I420 / 8-bit plane).
@@ -138,7 +138,6 @@ struct EffectParams {
     std::shared_ptr<const std::vector<uint8_t>> maskImage; // w*h, 255 = foreground
     int maskWidth = 0, maskHeight = 0;
     std::shared_ptr<const CubeLut> look;
-    std::shared_ptr<const RgbaImage> stickerImage;
     std::shared_ptr<const RgbaImage> overlayImage;
 };
 
