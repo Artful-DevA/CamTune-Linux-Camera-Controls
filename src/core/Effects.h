@@ -3,6 +3,7 @@
 
 #include "Blur.h"
 #include "Frame.h"
+#include "Fun.h"
 #include "Params.h"
 #include "PersonSegmenter.h"
 #include "ThreadPool.h"
@@ -16,7 +17,8 @@ namespace cam {
 void argbToYuv(uint32_t argb, uint8_t &y, uint8_t &u, uint8_t &v);
 
 // Background effects: whole-frame blur, blurred regions, manual foreground
-// shape, fixed mask image, chroma key and (optional, local) person detection.
+// shape, fixed mask image, chroma key and (optional, local) person detection;
+// then the fun filters, stickers and overlays (FunRenderer).
 class EffectsRenderer {
 public:
     void setParams(const EffectParams &p);
@@ -30,6 +32,8 @@ private:
     void makeChromaMask(int w, int h);
     void buildChromaKeyMask(const Frame &frame);
     void composite(Frame &frame, ThreadPool &pool);
+    // Background stage. Returns the person mask when one was computed.
+    const uint8_t *applyBackground(Frame &frame, ThreadPool &pool, const uint8_t *personMask);
 
     EffectParams m_params;
     bool m_maskDirty = true;
@@ -41,6 +45,8 @@ private:
     std::vector<uint8_t> m_cweight;
     GaussianBlur m_blur;
     PersonSegmenter m_segmenter;
+    FunRenderer m_fun;
+    std::vector<uint8_t> m_headMask; // person mask for fun filters when the background does not need one
 };
 
 } // namespace cam

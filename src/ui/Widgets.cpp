@@ -6,6 +6,9 @@
 #include <QColorDialog>
 #include <QDoubleSpinBox>
 #include <QEvent>
+#include <QFontMetrics>
+#include <QGridLayout>
+#include <QMenu>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -251,6 +254,73 @@ QLabel *hintLabel(const QString &text)
     f.setPointSizeF(f.pointSizeF() * 0.92);
     l->setFont(f);
     return l;
+}
+
+TileGrid::TileGrid(int columns, QSize iconSize, QWidget *parent)
+    : QWidget(parent), m_columns(std::max(1, columns)), m_iconSize(iconSize)
+{
+    m_grid = new QGridLayout(this);
+    m_grid->setContentsMargins(10, 4, 10, 6);
+    m_grid->setSpacing(6);
+    // Equal columns, so a short last row (or a single tile) keeps tile size.
+    for (int c = 0; c < m_columns; ++c)
+        m_grid->setColumnStretch(c, 1);
+}
+
+void TileGrid::clear()
+{
+    qDeleteAll(m_tiles);
+    m_tiles.clear();
+}
+
+void TileGrid::addTile(const QString &id, const QString &label, const QIcon &icon, bool removable,
+                       const QString &tooltip)
+{
+    auto *b = new QToolButton;
+    b->setObjectName(QStringLiteral("Tile"));
+    b->setCheckable(true);
+    b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    b->setIcon(icon);
+    b->setIconSize(m_iconSize);
+    b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    const QFontMetrics fm(b->font());
+    // "&" would otherwise become a keyboard-shortcut marker.
+    QString text = fm.elidedText(label, Qt::ElideRight, m_iconSize.width() + 4);
+    b->setText(text.replace(QLatin1Char('&'), QStringLiteral("&&")));
+    b->setToolTip(tooltip.isEmpty() ? label : tooltip);
+    b->setProperty("tileId", id);
+    b->setChecked(id == m_current);
+    connect(b, &QToolButton::clicked, this, [this, b, id] {
+        setCurrent(id);
+        b->setChecked(true);
+        Q_EMIT chosen(id);
+    });
+    if (removable) {
+        b->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(b, &QWidget::customContextMenuRequested, this, [this, b, id](const QPoint &pos) {
+            QMenu menu(b);
+            menu.addAction(tr("Remove from CamTune"), this, [this, id] { Q_EMIT removeRequested(id); });
+            menu.exec(b->mapToGlobal(pos));
+        });
+    }
+    const int n = int(m_tiles.size());
+    m_grid->addWidget(b, n / m_columns, n % m_columns);
+    m_tiles.append(b);
+}
+
+void TileGrid::setCurrent(const QString &id)
+{
+    m_current = id;
+    for (QToolButton *b : m_tiles)
+        b->setChecked(b->property("tileId").toString() == id);
+}
+
+bool TileGrid::contains(const QString &id) const
+{
+    for (QToolButton *b : m_tiles)
+        if (b->property("tileId").toString() == id)
+            return true;
+    return false;
 }
 
 QToolButton *iconButton(const QIcon &icon, const QString &tooltip, bool checkable)

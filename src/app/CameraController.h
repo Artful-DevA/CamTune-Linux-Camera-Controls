@@ -126,6 +126,9 @@ private:
     int m_preparedW = 0, m_preparedH = 0;
     std::shared_ptr<const cam::Frame> m_bgFrame;
     std::shared_ptr<const std::vector<uint8_t>> m_maskData;
+    QString m_preparedLook, m_preparedSticker, m_preparedOverlay;
+    std::shared_ptr<const cam::CubeLut> m_look;
+    std::shared_ptr<const cam::RgbaImage> m_sticker, m_overlay;
     int m_maskW = 0, m_maskH = 0;
     cam::FramePtr m_lastPreview;
     QThreadPool m_enumPool;

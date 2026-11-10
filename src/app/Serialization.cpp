@@ -148,7 +148,13 @@ QJsonObject toJson(const cam::EffectParams &e)
                        {"keySimilarity", e.keySimilarity},
                        {"keySmoothness", e.keySmoothness},
                        {"backgroundImage", QString::fromStdString(e.backgroundImagePath)},
-                       {"maskImage", QString::fromStdString(e.maskImagePath)}};
+                       {"maskImage", QString::fromStdString(e.maskImagePath)},
+                       {"filter", int(e.filter)},
+                       {"filterStrength", e.filterStrength},
+                       {"look", QString::fromStdString(e.lookPath)},
+                       {"sticker", QString::fromStdString(e.sticker)},
+                       {"stickerScale", e.stickerScale},
+                       {"overlay", QString::fromStdString(e.overlayPath)}};
 }
 
 cam::EffectParams effectsFromJson(const QJsonObject &o)
@@ -169,6 +175,12 @@ cam::EffectParams effectsFromJson(const QJsonObject &o)
     e.keySmoothness = num(o, "keySmoothness", e.keySmoothness, 0, 1);
     e.backgroundImagePath = str(o, "backgroundImage").toStdString();
     e.maskImagePath = str(o, "maskImage").toStdString();
+    e.filter = cam::FunFilter(int(num(o, "filter", 0, 0, int(cam::FunFilter::Count) - 1)));
+    e.filterStrength = num(o, "filterStrength", e.filterStrength, 0, 1);
+    e.lookPath = str(o, "look").toStdString();
+    e.sticker = str(o, "sticker").toStdString();
+    e.stickerScale = num(o, "stickerScale", e.stickerScale, 0.5, 2);
+    e.overlayPath = str(o, "overlay").toStdString();
     return e;
 }
 

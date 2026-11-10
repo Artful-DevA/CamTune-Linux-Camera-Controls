@@ -49,6 +49,9 @@ QToolButton { background: transparent; border: 1px solid transparent; border-rad
 QToolButton:hover { background: #34343b; border-color: #44444c; }
 QToolButton:pressed { background: #2a2a30; }
 QToolButton:checked { background: #23324a; border-color: #36598f; }
+QToolButton#Tile { padding: 4px 2px 3px 2px; border: 1px solid #34343b; background: #202025; color: #b4b4bc; font-size: 11px; }
+QToolButton#Tile:hover { background: #2c2c33; border-color: #4a4a54; }
+QToolButton#Tile:checked { background: #1f2c40; border: 1px solid #3d8bff; color: #f2f2f5; }
 QToolButton#RailButton { border: none; border-radius: 0; border-left: 2px solid transparent; padding: 9px; }
 QToolButton#RailButton:hover { background: #2b2b31; }
 QToolButton#RailButton:checked { background: #26262b; border-left: 2px solid #3d8bff; }

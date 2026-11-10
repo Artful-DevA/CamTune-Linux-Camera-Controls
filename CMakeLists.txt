@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(CamTune VERSION 0.2.2 LANGUAGES CXX)
+project(CamTune VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,6 +42,7 @@ add_library(camcore STATIC
   src/core/Framing.cpp
   src/core/Processor.cpp
   src/core/Effects.cpp
+  src/core/Fun.cpp
   src/core/MjpegDecoder.cpp
   src/v4l2/V4l2Util.cpp
   src/v4l2/CaptureDevice.cpp
@@ -84,12 +85,14 @@ if(CAMTUNE_BUILD_GUI)
     src/app/SystemIntegration.cpp
     src/app/GlobalShortcuts.cpp
     src/app/ImageUtil.cpp
+    src/app/FunAssets.cpp
     src/ui/MainWindow.cpp
     src/ui/PreviewWidget.cpp
     src/ui/Widgets.cpp
     src/ui/HardwareControlsPanel.cpp
     src/ui/PresetsPanel.cpp
     src/ui/BackgroundPanel.cpp
+    src/ui/FunPanel.cpp
     src/ui/Theme.cpp
     src/ui/Icons.cpp
     resources/resources.qrc

@@ -1,0 +1,1025 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "Fun.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+
+namespace cam {
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+inline uint8_t clamp8(int v) { return uint8_t(v < 0 ? 0 : (v > 255 ? 255 : v)); }
+inline uint8_t clampY(double v) { return uint8_t(std::clamp(std::lround(v), 16L, 235L)); }
+inline uint8_t clampC(double v) { return uint8_t(std::clamp(std::lround(v), 16L, 240L)); }
+inline double mix(double a, double b, double t) { return a + (b - a) * t; }
+
+double smoothstep(double e0, double e1, double x)
+{
+    const double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+    return t * t * (3 - 2 * t);
+}
+
+// Limited-range BT.601.
+void yuvToRgb(double y, double u, double v, double &r, double &g, double &b)
+{
+    const double c = 1.164 * (y - 16), d = u - 128, e = v - 128;
+    r = (c + 1.596 * e) / 255.0;
+    g = (c - 0.392 * d - 0.813 * e) / 255.0;
+    b = (c + 2.017 * d) / 255.0;
+}
+
+void rgbToYuv(double r, double g, double b, double &y, double &u, double &v)
+{
+    r *= 255;
+    g *= 255;
+    b *= 255;
+    y = 16 + (65.481 * r + 128.553 * g + 24.966 * b) / 255.0;
+    u = 128 + (-37.797 * r - 74.203 * g + 112.0 * b) / 255.0;
+    v = 128 + (112.0 * r - 93.786 * g - 18.214 * b) / 255.0;
+}
+
+uint32_t xorshift(uint32_t &s)
+{
+    s ^= s << 13;
+    s ^= s >> 17;
+    s ^= s << 5;
+    return s;
+}
+
+// Copies a frame plane into a tightly packed buffer.
+void copyPlane(const Frame &f, int p, std::vector<uint8_t> &out)
+{
+    const int pw = p == 0 ? f.width : f.width / 2, ph = p == 0 ? f.height : f.height / 2;
+    out.resize(size_t(pw) * ph);
+    for (int y = 0; y < ph; ++y)
+        std::memcpy(&out[size_t(y) * pw], f.plane[p] + size_t(y) * f.stride[p], size_t(pw));
+}
+
+inline uint8_t sampleBilinear(const uint8_t *src, int w, int h, double x, double y)
+{
+    x = std::clamp(x, 0.0, double(w - 1));
+    y = std::clamp(y, 0.0, double(h - 1));
+    const int x0 = int(x), y0 = int(y);
+    const int x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
+    const double fx = x - x0, fy = y - y0;
+    const uint8_t *r0 = src + size_t(y0) * w, *r1 = src + size_t(y1) * w;
+    const double a = r0[x0] + (r0[x1] - r0[x0]) * fx;
+    const double b = r1[x0] + (r1[x1] - r1[x0]) * fx;
+    return uint8_t(std::lround(a + (b - a) * fy));
+}
+
+// Sobel gradient magnitude of a packed luma plane, scaled to 0..255.
+void sobel(const std::vector<uint8_t> &src, int w, int h, std::vector<uint8_t> &out, ThreadPool &pool)
+{
+    out.resize(size_t(w) * h);
+    pool.parallelFor(h, [&](int jb, int je) {
+        for (int y = jb; y < je; ++y) {
+            const uint8_t *rm = &src[size_t(std::max(0, y - 1)) * w];
+            const uint8_t *r0 = &src[size_t(y) * w];
+            const uint8_t *rp = &src[size_t(std::min(h - 1, y + 1)) * w];
+            uint8_t *o = &out[size_t(y) * w];
+            for (int x = 0; x < w; ++x) {
+                const int xm = std::max(0, x - 1), xp = std::min(w - 1, x + 1);
+                const int gx = (rm[xp] + 2 * r0[xp] + rp[xp]) - (rm[xm] + 2 * r0[xm] + rp[xm]);
+                const int gy = (rp[xm] + 2 * rp[x] + rp[xp]) - (rm[xm] + 2 * rm[x] + rm[xp]);
+                o[x] = clamp8((std::abs(gx) + std::abs(gy)) / 4);
+            }
+        }
+    });
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// .cube files
+// ---------------------------------------------------------------------------
+
+bool parseCubeLut(const std::string &text, CubeLut &out, std::string &error)
+{
+    std::istringstream in(text);
+    std::string line;
+    int size = 0;
+    std::vector<float> values;
+    CubeLut lut;
+    while (std::getline(in, line)) {
+        const size_t hash = line.find('#');
+        if (hash != std::string::npos)
+            line.erase(hash);
+        std::istringstream ls(line);
+        std::string key;
+        if (!(ls >> key))
+            continue;
+        if (key == "TITLE")
+            continue;
+        if (key == "LUT_1D_SIZE") {
+            error = "1D LUTs are not supported; use a 3D .cube look";
+            return false;
+        }
+        if (key == "LUT_3D_SIZE") {
+            ls >> size;
+            if (size < 2 || size > 128) {
+                error = "Unsupported LUT size";
+                return false;
+            }
+            values.reserve(size_t(size) * size * size * 3);
+            continue;
+        }
+        if (key == "DOMAIN_MIN") {
+            ls >> lut.domainMin[0] >> lut.domainMin[1] >> lut.domainMin[2];
+            continue;
+        }
+        if (key == "DOMAIN_MAX") {
+            ls >> lut.domainMax[0] >> lut.domainMax[1] >> lut.domainMax[2];
+            continue;
+        }
+        // A data row: three numbers.
+        char *end = nullptr;
+        const float r = std::strtof(key.c_str(), &end);
+        if (end == key.c_str() || *end) {
+            continue; // unknown keyword (e.g. LUT_3D_INPUT_RANGE): ignore
+        }
+        float g, b;
+        if (!(ls >> g >> b)) {
+            error = "Malformed data line in .cube file";
+            return false;
+        }
+        values.push_back(r);
+        values.push_back(g);
+        values.push_back(b);
+    }
+    if (size == 0) {
+        error = "Not a 3D .cube file (no LUT_3D_SIZE)";
+        return false;
+    }
+    if (values.size() != size_t(size) * size * size * 3) {
+        error = "The .cube file has the wrong number of entries";
+        return false;
+    }
+    for (int i = 0; i < 3; ++i)
+        if (!(lut.domainMax[i] > lut.domainMin[i])) {
+            error = "Invalid DOMAIN in .cube file";
+            return false;
+        }
+    lut.size = size;
+    lut.rgb = std::move(values);
+    out = std::move(lut);
+    return true;
+}
+
+bool loadCubeLut(const std::string &path, CubeLut &out, std::string &error)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f) {
+        error = "Cannot open " + path;
+        return false;
+    }
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    if (ss.str().size() > 64u * 1024 * 1024) {
+        error = "The .cube file is too large";
+        return false;
+    }
+    return parseCubeLut(ss.str(), out, error);
+}
+
+namespace {
+
+void sampleCube(const CubeLut &lut, double r, double g, double b, double &orr, double &og, double &ob)
+{
+    const int n = lut.size;
+    double c[3] = {r, g, b};
+    int i0[3], i1[3];
+    double f[3];
+    for (int k = 0; k < 3; ++k) {
+        double t = (c[k] - lut.domainMin[k]) / (lut.domainMax[k] - lut.domainMin[k]);
+        t = std::clamp(t, 0.0, 1.0) * (n - 1);
+        i0[k] = std::min(int(t), n - 1);
+        i1[k] = std::min(i0[k] + 1, n - 1);
+        f[k] = t - i0[k];
+    }
+    auto at = [&](int ri, int gi, int bi, int ch) {
+        return double(lut.rgb[(size_t(bi) * n * n + size_t(gi) * n + ri) * 3 + ch]);
+    };
+    double out[3];
+    for (int ch = 0; ch < 3; ++ch) {
+        const double c00 = mix(at(i0[0], i0[1], i0[2], ch), at(i1[0], i0[1], i0[2], ch), f[0]);
+        const double c10 = mix(at(i0[0], i1[1], i0[2], ch), at(i1[0], i1[1], i0[2], ch), f[0]);
+        const double c01 = mix(at(i0[0], i0[1], i1[2], ch), at(i1[0], i0[1], i1[2], ch), f[0]);
+        const double c11 = mix(at(i0[0], i1[1], i1[2], ch), at(i1[0], i1[1], i1[2], ch), f[0]);
+        out[ch] = mix(mix(c00, c10, f[1]), mix(c01, c11, f[1]), f[2]);
+    }
+    orr = out[0];
+    og = out[1];
+    ob = out[2];
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Head tracking
+// ---------------------------------------------------------------------------
+
+HeadPosition findHead(const uint8_t *mask, int w, int h)
+{
+    HeadPosition head;
+    if (!mask || w < 8 || h < 8)
+        return head;
+    const int minCount = std::max(3, w / 50);
+    std::vector<int> count(size_t(h), 0);
+    for (int y = 0; y < h; ++y) {
+        const uint8_t *row = mask + size_t(y) * w;
+        int c = 0;
+        for (int x = 0; x < w; ++x)
+            c += row[x] > 127;
+        count[size_t(y)] = c;
+    }
+    // Top of the head: the first of four consecutive rows with enough person.
+    int top = -1;
+    for (int y = 0; y + 3 < h; ++y)
+        if (count[y] >= minCount && count[y + 1] >= minCount && count[y + 2] >= minCount &&
+            count[y + 3] >= minCount) {
+            top = y;
+            break;
+        }
+    if (top < 0)
+        return head;
+
+    // The head occupies the band below the top; take the median row span in
+    // its middle part, where shoulders rarely reach.
+    const int band = std::max(4, h / 6);
+    const int y0 = std::min(h - 1, top + band * 3 / 10), y1 = std::min(h, top + band * 7 / 10 + 1);
+    std::vector<int> spans;
+    double sumX = 0, n = 0;
+    for (int y = y0; y < y1; ++y) {
+        const uint8_t *row = mask + size_t(y) * w;
+        int l = -1, r = -1;
+        for (int x = 0; x < w; ++x)
+            if (row[x] > 127) {
+                if (l < 0)
+                    l = x;
+                r = x;
+                sumX += x;
+                n += 1;
+            }
+        if (l >= 0)
+            spans.push_back(r - l + 1);
+    }
+    if (spans.empty() || n == 0)
+        return head;
+    std::nth_element(spans.begin(), spans.begin() + spans.size() / 2, spans.end());
+    head.width = std::max(double(spans[spans.size() / 2]), w * 0.05);
+    head.cx = sumX / n + 0.5;
+    head.top = top;
+    head.cy = top + head.width * 0.62;
+    head.found = true;
+    return head;
+}
+
+void FunRenderer::trackHead(const uint8_t *mask, int w, int h)
+{
+    HeadPosition now;
+    if (mask) {
+        now = findHead(mask, w, h);
+    } else {
+        // No person detection available: assume a centred, framed face.
+        now.found = true;
+        now.width = h * 0.32;
+        now.cx = w * 0.5;
+        now.top = h * 0.18;
+        now.cy = now.top + now.width * 0.62;
+    }
+    if (!now.found) {
+        ++m_headMissing;
+        if (m_headMissing > 15)
+            m_head.found = false;
+        return;
+    }
+    m_headMissing = 0;
+    if (!m_head.found || std::fabs(now.cx - m_head.cx) > w * 0.25) {
+        m_head = now; // first sighting or a jump: no smoothing
+        return;
+    }
+    const double a = 0.35, aw = 0.2;
+    m_head.cx = mix(m_head.cx, now.cx, a);
+    m_head.cy = mix(m_head.cy, now.cy, a);
+    m_head.top = mix(m_head.top, now.top, a);
+    m_head.width = mix(m_head.width, now.width, aw);
+}
+
+// ---------------------------------------------------------------------------
+
+void FunRenderer::setParams(const EffectParams &p)
+{
+    if (p.stickerImage.get() != m_stickerSrc)
+        m_stickerSrc = nullptr; // re-convert on next use
+    if (p.overlayImage.get() != m_overlaySrc)
+        m_overlaySrc = nullptr;
+    if (p.look.get() != m_lookSrc)
+        m_lookSrc = nullptr;
+    m_params = p;
+}
+
+bool FunRenderer::active() const
+{
+    return (m_params.filter != FunFilter::None && m_params.filterStrength > 0.001 &&
+            (m_params.filter != FunFilter::CustomLook || m_params.look)) ||
+           m_params.stickerImage || m_params.overlayImage;
+}
+
+bool FunRenderer::needsHead() const
+{
+    switch (m_params.filter) {
+    case FunFilter::BigHead:
+    case FunFilter::TinyHead:
+    case FunFilter::Swirl:
+    case FunFilter::MirrorTwin:
+    case FunFilter::Squish:
+        return true;
+    default:
+        return bool(m_params.stickerImage);
+    }
+}
+
+void FunRenderer::apply(Frame &f, ThreadPool &pool, const uint8_t *mask)
+{
+    if (f.format != PixelFormat::I420 || f.width < 16 || f.height < 16 || !active())
+        return;
+    ++m_frame;
+    if (needsHead())
+        trackHead(mask, f.width, f.height);
+
+    switch (m_params.filter) {
+    case FunFilter::None:
+    case FunFilter::Count:
+        break;
+    case FunFilter::BigHead:
+    case FunFilter::TinyHead:
+    case FunFilter::Swirl:
+    case FunFilter::Funhouse:
+    case FunFilter::MirrorTwin:
+    case FunFilter::Squish:
+        applyDistortion(f, pool);
+        break;
+    case FunFilter::CustomLook:
+        applyCustomLook(f, pool);
+        break;
+    default:
+        applyLook(f, pool);
+        break;
+    }
+    if (m_params.stickerImage && m_head.found)
+        drawSticker(f, pool);
+    if (m_params.overlayImage)
+        drawOverlay(f, pool);
+}
+
+// ---------------------------------------------------------------------------
+// Looks
+// ---------------------------------------------------------------------------
+
+void FunRenderer::applyLook(Frame &f, ThreadPool &pool)
+{
+    const int w = f.width, h = f.height, cw = w / 2, ch = h / 2;
+    const double s = std::clamp(m_params.filterStrength, 0.0, 1.0);
+    uint8_t *Y = f.plane[0], *U = f.plane[1], *V = f.plane[2];
+    const int ys = f.stride[0], us = f.stride[1], vs = f.stride[2];
+
+    // Per-pixel chroma map: out = mix(c, target, t) with an optional saturation gain.
+    auto mapChroma = [&](auto fn) {
+        pool.parallelFor(ch, [&](int jb, int je) {
+            for (int y = jb; y < je; ++y) {
+                uint8_t *u = U + size_t(y) * us, *v = V + size_t(y) * vs;
+                for (int x = 0; x < cw; ++x)
+                    fn(x, y, u[x], v[x]);
+            }
+        });
+    };
+    auto mapLuma = [&](auto fn) {
+        pool.parallelFor(h, [&](int jb, int je) {
+            for (int y = jb; y < je; ++y) {
+                uint8_t *row = Y + size_t(y) * ys;
+                for (int x = 0; x < w; ++x)
+                    row[x] = fn(x, y, row[x]);
+            }
+        });
+    };
+    auto sepia = [&](double amount) {
+        mapChroma([&](int, int, uint8_t &u, uint8_t &v) {
+            u = clampC(mix(u, 128 - 13, amount));
+            v = clampC(mix(v, 128 + 16, amount));
+        });
+    };
+
+    switch (m_params.filter) {
+    case FunFilter::Mono:
+        mapChroma([&](int, int, uint8_t &u, uint8_t &v) {
+            u = clampC(mix(u, 128, s));
+            v = clampC(mix(v, 128, s));
+        });
+        break;
+
+    case FunFilter::Sepia:
+        sepia(s);
+        break;
+
+    case FunFilter::OldFilm: {
+        sepia(std::min(1.0, s * 1.2));
+        uint32_t seed = uint32_t(m_frame * 2654435761u) | 1u;
+        const double flicker = 1.0 + (int(xorshift(seed) % 61) - 30) / 1000.0 * s;
+        const double grain = 14 * s;
+        // One or two scratches on some frames.
+        int scratches[2] = {-1, -1};
+        if (xorshift(seed) % 3 == 0)
+            scratches[0] = int(xorshift(seed) % uint32_t(w));
+        if (xorshift(seed) % 7 == 0)
+            scratches[1] = int(xorshift(seed) % uint32_t(w));
+        const double cx = w * 0.5, cy = h * 0.5, norm = 1.0 / (cx * cx + cy * cy);
+        pool.parallelFor(h, [&](int jb, int je) {
+            uint32_t rs = seed ^ uint32_t(jb * 0x85ebca6bu) ^ 0x9e3779b9u;
+            for (int y = jb; y < je; ++y) {
+                uint8_t *row = Y + size_t(y) * ys;
+                for (int x = 0; x < w; ++x) {
+                    const double dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+                    const double r2 = (dx * dx + dy * dy) * norm;
+                    double v = 16 + (row[x] - 16) * flicker * (1 - 0.6 * s * r2 * r2 * 1.6);
+                    v += (int(xorshift(rs) & 255) - 128) / 128.0 * grain;
+                    if (x == scratches[0] || x == scratches[1])
+                        v += 45 * s;
+                    row[x] = clampY(v);
+                }
+            }
+        });
+        break;
+    }
+
+    case FunFilter::Comic: {
+        copyPlane(f, 0, m_copy[0]);
+        sobel(m_copy[0], w, h, m_tmp, pool);
+        const int levels = 5;
+        const int edge = int(110 - 60 * s);
+        mapLuma([&](int x, int y, uint8_t yv) {
+            const double t = std::clamp((yv - 16) / 219.0, 0.0, 1.0);
+            double poster = 16 + std::round(t * (levels - 1)) / (levels - 1) * 219;
+            if (m_tmp[size_t(y) * w + x] > edge)
+                poster = 20;
+            return clampY(mix(yv, poster, s));
+        });
+        mapChroma([&](int, int, uint8_t &u, uint8_t &v) {
+            const double gain = 1 + 0.6 * s;
+            u = clampC(128 + std::round((u - 128) * gain / 16.0) * 16);
+            v = clampC(128 + std::round((v - 128) * gain / 16.0) * 16);
+        });
+        break;
+    }
+
+    case FunFilter::Sketch: {
+        copyPlane(f, 0, m_copy[0]);
+        m_copy[1].resize(m_copy[0].size());
+        for (size_t i = 0; i < m_copy[0].size(); ++i)
+            m_copy[1][i] = uint8_t(255 - m_copy[0][i]);
+        m_tmp.resize(m_copy[0].size());
+        m_blur.blur(m_copy[1].data(), w, m_tmp.data(), w, w, h, 2.0 + 0.004 * std::min(w, h) * 3, &pool);
+        mapLuma([&](int x, int y, uint8_t yv) {
+            const size_t i = size_t(y) * w + x;
+            const double base = m_copy[0][i];
+            const double dodge = std::min(255.0, base * 255.0 / std::max(1.0, 256.0 - m_tmp[i]));
+            const double pencil = 16 + dodge / 255.0 * 219;
+            return clampY(mix(yv, pencil, s));
+        });
+        mapChroma([&](int, int, uint8_t &u, uint8_t &v) {
+            u = clampC(mix(u, 126, s));
+            v = clampC(mix(v, 131, s));
+        });
+        break;
+    }
+
+    case FunFilter::Neon: {
+        copyPlane(f, 0, m_copy[0]);
+        sobel(m_copy[0], w, h, m_tmp, pool);
+        mapLuma([&](int x, int y, uint8_t yv) {
+            const double e = std::min(1.0, m_tmp[size_t(y) * w + x] / 70.0);
+            const double neon = 16 + 219 * e * e * (3 - 2 * e) * 0.95 + 4;
+            return clampY(mix(yv, neon, s));
+        });
+        const double t = m_frame * 0.04;
+        mapChroma([&](int x, int y, uint8_t &u, uint8_t &v) {
+            const double e = std::min(1.0, m_tmp[size_t(std::min(h - 1, 2 * y)) * w + std::min(w - 1, 2 * x)] / 70.0);
+            const double angle = (double(x) / cw + double(y) / ch) * kPi + t;
+            const double nu = 128 + 105 * std::cos(angle) * e, nv = 128 + 105 * std::sin(angle) * e;
+            u = clampC(mix(u, nu, s));
+            v = clampC(mix(v, nv, s));
+        });
+        break;
+    }
+
+    case FunFilter::Pixel: {
+        const int block = std::max(2, int(std::lround(4 + s * 28))) & ~1;
+        for (int p = 0; p < 3; ++p) {
+            const int pw = p == 0 ? w : cw, ph = p == 0 ? h : ch, b = p == 0 ? block : block / 2;
+            uint8_t *base = f.plane[p];
+            const int stride = f.stride[p];
+            const int rowsOfBlocks = (ph + b - 1) / b;
+            pool.parallelFor(rowsOfBlocks, [&](int jb, int je) {
+                for (int by = jb; by < je; ++by) {
+                    const int y0 = by * b, y1 = std::min(ph, y0 + b);
+                    for (int x0 = 0; x0 < pw; x0 += b) {
+                        const int x1 = std::min(pw, x0 + b);
+                        int sum = 0, n = 0;
+                        for (int y = y0; y < y1; ++y)
+                            for (int x = x0; x < x1; ++x) {
+                                sum += base[size_t(y) * stride + x];
+                                ++n;
+                            }
+                        int avg = (sum + n / 2) / n;
+                        if (p == 0) // a touch of retro posterisation
+                            avg = 16 + int(std::lround((avg - 16) / 219.0 * 11)) * 219 / 11;
+                        for (int y = y0; y < y1; ++y)
+                            std::memset(base + size_t(y) * stride + x0, avg, size_t(x1 - x0));
+                    }
+                }
+            }, 1);
+        }
+        break;
+    }
+
+    case FunFilter::Thermal: {
+        // Black -> blue -> magenta -> red -> orange -> yellow -> white.
+        static const double ramp[][3] = {{0, 0, 0.1},  {0.1, 0, 0.55}, {0.6, 0, 0.6}, {0.95, 0.1, 0.1},
+                                         {1, 0.55, 0}, {1, 0.9, 0.1},  {1, 1, 0.9}};
+        const int stops = 7;
+        uint8_t ly[256], lu[256], lv[256];
+        for (int i = 0; i < 256; ++i) {
+            const double t = std::clamp((i - 16) / 219.0, 0.0, 1.0) * (stops - 1);
+            const int k = std::min(int(t), stops - 2);
+            const double fr = t - k;
+            double yy, uu, vv;
+            rgbToYuv(mix(ramp[k][0], ramp[k + 1][0], fr), mix(ramp[k][1], ramp[k + 1][1], fr),
+                     mix(ramp[k][2], ramp[k + 1][2], fr), yy, uu, vv);
+            ly[i] = clampY(yy);
+            lu[i] = clampC(uu);
+            lv[i] = clampC(vv);
+        }
+        copyPlane(f, 0, m_copy[0]);
+        mapLuma([&](int, int, uint8_t yv) { return clampY(mix(yv, ly[yv], s)); });
+        mapChroma([&](int x, int y, uint8_t &u, uint8_t &v) {
+            const uint8_t *r0 = &m_copy[0][size_t(2 * y) * w + 2 * x];
+            const int avg = (r0[0] + r0[1] + r0[w] + r0[w + 1] + 2) / 4;
+            u = clampC(mix(u, lu[avg], s));
+            v = clampC(mix(v, lv[avg], s));
+        });
+        break;
+    }
+
+    case FunFilter::NightVision: {
+        uint32_t seed = uint32_t(m_frame * 2246822519u) | 1u;
+        const double cx = w * 0.5, cy = h * 0.5, rad = std::min(cx, cy) * 1.15;
+        pool.parallelFor(h, [&](int jb, int je) {
+            uint32_t rs = seed ^ uint32_t(jb * 0xc2b2ae35u) ^ 0x27d4eb2fu;
+            for (int y = jb; y < je; ++y) {
+                uint8_t *row = Y + size_t(y) * ys;
+                const double scan = (y % 3 == 0) ? 0.85 : 1.0;
+                for (int x = 0; x < w; ++x) {
+                    const double t = std::clamp((row[x] - 16) / 219.0, 0.0, 1.0);
+                    double v = std::pow(t, 0.55) * 219 + 16;
+                    v += (int(xorshift(rs) & 255) - 128) / 128.0 * 12;
+                    const double dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+                    const double vig = 1 - smoothstep(rad * 0.75, rad, std::sqrt(dx * dx + dy * dy));
+                    v = 16 + (v - 16) * scan * vig;
+                    row[x] = clampY(mix(row[x], v, s));
+                }
+            }
+        });
+        mapChroma([&](int, int, uint8_t &u, uint8_t &v) {
+            u = clampC(mix(u, 128 - 34, s));
+            v = clampC(mix(v, 128 - 42, s));
+        });
+        break;
+    }
+
+    case FunFilter::Glitch: {
+        // New glitch pattern every few frames.
+        uint32_t seed = uint32_t((m_frame / 3) * 0x9e3779b1u) | 1u;
+        for (int p = 0; p < 3; ++p)
+            copyPlane(f, p, m_copy[p]);
+        const int shift = int(std::lround(2 + 8 * s)); // chroma pixels
+        struct Slice {
+            int y0, y1, dx;
+        } slices[6];
+        const int nSlices = 2 + int(xorshift(seed) % 5);
+        for (int i = 0; i < nSlices; ++i) {
+            const int sh = std::max(2, int(h * (0.02 + (xorshift(seed) % 60) / 1000.0)));
+            const int y0 = int(xorshift(seed) % uint32_t(std::max(1, h - sh)));
+            const int dx = int((int(xorshift(seed) % 2001) - 1000) / 1000.0 * s * 0.12 * w);
+            slices[i] = {y0, y0 + sh, dx};
+        }
+        auto offsetFor = [&](int lumaY) {
+            for (int i = 0; i < nSlices; ++i)
+                if (lumaY >= slices[i].y0 && lumaY < slices[i].y1)
+                    return slices[i].dx;
+            return 0;
+        };
+        pool.parallelFor(h, [&](int jb, int je) {
+            for (int y = jb; y < je; ++y) {
+                const int dx = offsetFor(y);
+                const uint8_t *src = &m_copy[0][size_t(y) * w];
+                uint8_t *row = Y + size_t(y) * ys;
+                const double scan = (y & 1) ? 0.92 : 1.0;
+                for (int x = 0; x < w; ++x)
+                    row[x] = clampY(16 + (src[std::clamp(x - dx, 0, w - 1)] - 16) * scan);
+            }
+        });
+        pool.parallelFor(ch, [&](int jb, int je) {
+            for (int y = jb; y < je; ++y) {
+                const int dx = offsetFor(2 * y) / 2;
+                const uint8_t *su = &m_copy[1][size_t(y) * cw], *sv = &m_copy[2][size_t(y) * cw];
+                uint8_t *u = U + size_t(y) * us, *v = V + size_t(y) * vs;
+                for (int x = 0; x < cw; ++x) {
+                    u[x] = su[std::clamp(x - dx - shift, 0, cw - 1)];
+                    v[x] = sv[std::clamp(x - dx + shift, 0, cw - 1)];
+                }
+            }
+        });
+        break;
+    }
+
+    case FunFilter::Negative:
+        mapLuma([&](int, int, uint8_t yv) { return clampY(mix(yv, 251 - yv, s)); });
+        mapChroma([&](int, int, uint8_t &u, uint8_t &v) {
+            u = clampC(mix(u, 256 - u, s));
+            v = clampC(mix(v, 256 - v, s));
+        });
+        break;
+
+    default:
+        break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Silly distortions
+// ---------------------------------------------------------------------------
+
+void FunRenderer::applyDistortion(Frame &f, ThreadPool &pool)
+{
+    const int w = f.width, h = f.height, cw = w / 2, ch = h / 2;
+    const double s = std::clamp(m_params.filterStrength, 0.0, 1.0);
+    for (int p = 0; p < 3; ++p)
+        copyPlane(f, p, m_copy[p]);
+
+    HeadPosition head = m_head;
+    if (!head.found) {
+        head.cx = w * 0.5;
+        head.width = h * 0.32;
+        head.top = h * 0.18;
+        head.cy = head.top + head.width * 0.62;
+    }
+    const double cx = head.cx, cy = head.cy;
+    const FunFilter filter = m_params.filter;
+    const double R = std::max(8.0, head.width * (filter == FunFilter::Swirl ? 1.3 : 1.05));
+    const double phase = m_frame * 0.12;
+    // Funhouse waves depend only on the row (horizontal shift) or the column
+    // (vertical shift): compute them once per frame.
+    std::vector<double> waveX, waveY;
+    if (filter == FunFilter::Funhouse) {
+        const double amp = s * 0.035 * h, lambda = 0.28 * h;
+        waveX.resize(size_t(h));
+        waveY.resize(size_t(w));
+        for (int y = 0; y < h; ++y)
+            waveX[size_t(y)] = amp * std::sin(2 * kPi * (y + 0.5) / lambda + phase);
+        for (int x = 0; x < w; ++x)
+            waveY[size_t(x)] = amp * 0.6 * std::sin(2 * kPi * (x + 0.5) / (lambda * 1.4) + phase * 1.3);
+    }
+
+    // Maps an output position (continuous luma coordinates) to its source.
+    auto map = [&](double x, double y, double &sx, double &sy) {
+        sx = x;
+        sy = y;
+        const double dx = x - cx, dy = y - cy;
+        const double d = std::sqrt(dx * dx + dy * dy);
+        switch (filter) {
+        case FunFilter::BigHead:
+            if (d < R && d > 0) {
+                const double k = std::pow(d / R, 0.9 * s);
+                sx = cx + dx * k;
+                sy = cy + dy * k;
+            }
+            break;
+        case FunFilter::TinyHead:
+            if (d < R && d > 0) {
+                const double k = std::pow(d / R, -0.45 * s);
+                sx = cx + dx * k;
+                sy = cy + dy * k;
+            }
+            break;
+        case FunFilter::Swirl:
+            if (d < R) {
+                const double t = 1 - d / R;
+                const double a = s * 3.2 * t * t;
+                const double c = std::cos(a), sn = std::sin(a);
+                sx = cx + dx * c - dy * sn;
+                sy = cy + dx * sn + dy * c;
+            }
+            break;
+        case FunFilter::Funhouse:
+            sx = x + waveX[size_t(std::clamp(int(y), 0, h - 1))];
+            sy = y + waveY[size_t(std::clamp(int(x), 0, w - 1))];
+            break;
+        case FunFilter::MirrorTwin:
+            if (x > cx)
+                sx = 2 * cx - x;
+            break;
+        case FunFilter::Squish: {
+            const double wgt = 1 - smoothstep(0.6, 1.25, d / R);
+            sx = cx + dx / (1 + s * 0.9 * wgt);
+            sy = cy + dy * (1 + s * 0.35 * wgt);
+            break;
+        }
+        default:
+            break;
+        }
+    };
+
+    pool.parallelFor(h, [&](int jb, int je) {
+        for (int y = jb; y < je; ++y) {
+            uint8_t *row = f.plane[0] + size_t(y) * f.stride[0];
+            for (int x = 0; x < w; ++x) {
+                double sx, sy;
+                map(x + 0.5, y + 0.5, sx, sy);
+                row[x] = sampleBilinear(m_copy[0].data(), w, h, sx - 0.5, sy - 0.5);
+            }
+        }
+    });
+    pool.parallelFor(ch, [&](int jb, int je) {
+        for (int y = jb; y < je; ++y) {
+            uint8_t *u = f.plane[1] + size_t(y) * f.stride[1];
+            uint8_t *v = f.plane[2] + size_t(y) * f.stride[2];
+            for (int x = 0; x < cw; ++x) {
+                double sx, sy;
+                map(2.0 * x + 1, 2.0 * y + 1, sx, sy);
+                u[x] = sampleBilinear(m_copy[1].data(), cw, ch, sx / 2 - 0.5, sy / 2 - 0.5);
+                v[x] = sampleBilinear(m_copy[2].data(), cw, ch, sx / 2 - 0.5, sy / 2 - 0.5);
+            }
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Custom looks (.cube)
+// ---------------------------------------------------------------------------
+
+void FunRenderer::prepareLookTable()
+{
+    const CubeLut &lut = *m_params.look;
+    const int n = kLookGrid;
+    m_lookTable.resize(size_t(n) * n * n * 3);
+    for (int iy = 0; iy < n; ++iy)
+        for (int iu = 0; iu < n; ++iu)
+            for (int iv = 0; iv < n; ++iv) {
+                const double y = 16 + iy * 219.0 / (n - 1);
+                const double u = 16 + iu * 224.0 / (n - 1);
+                const double v = 16 + iv * 224.0 / (n - 1);
+                double r, g, b;
+                yuvToRgb(y, u, v, r, g, b);
+                r = std::clamp(r, 0.0, 1.0);
+                g = std::clamp(g, 0.0, 1.0);
+                b = std::clamp(b, 0.0, 1.0);
+                double orr, og, ob;
+                sampleCube(lut, r, g, b, orr, og, ob);
+                double oy, ou, ov;
+                rgbToYuv(std::clamp(orr, 0.0, 1.0), std::clamp(og, 0.0, 1.0), std::clamp(ob, 0.0, 1.0), oy, ou, ov);
+                uint8_t *t = &m_lookTable[((size_t(iy) * n + iu) * n + iv) * 3];
+                t[0] = clampY(oy);
+                t[1] = clampC(ou);
+                t[2] = clampC(ov);
+            }
+    m_lookSrc = m_params.look.get();
+}
+
+void FunRenderer::applyCustomLook(Frame &f, ThreadPool &pool)
+{
+    if (!m_params.look || m_params.look->size < 2)
+        return;
+    if (m_lookSrc != m_params.look.get())
+        prepareLookTable();
+    const int w = f.width, cw = w / 2, ch = f.height / 2;
+    const double s = std::clamp(m_params.filterStrength, 0.0, 1.0);
+    const int n = kLookGrid;
+    const uint8_t *table = m_lookTable.data();
+
+    auto lookup = [&](double y, double u, double v, int channel) {
+        const double fy = std::clamp((y - 16) * (n - 1) / 219.0, 0.0, n - 1.0);
+        const double fu = std::clamp((u - 16) * (n - 1) / 224.0, 0.0, n - 1.0);
+        const double fv = std::clamp((v - 16) * (n - 1) / 224.0, 0.0, n - 1.0);
+        const int y0 = std::min(int(fy), n - 2), u0 = std::min(int(fu), n - 2), v0 = std::min(int(fv), n - 2);
+        const double ty = fy - y0, tu = fu - u0, tv = fv - v0;
+        auto at = [&](int a, int b, int c) { return double(table[((size_t(a) * n + b) * n + c) * 3 + channel]); };
+        const double c00 = mix(at(y0, u0, v0), at(y0, u0, v0 + 1), tv);
+        const double c01 = mix(at(y0, u0 + 1, v0), at(y0, u0 + 1, v0 + 1), tv);
+        const double c10 = mix(at(y0 + 1, u0, v0), at(y0 + 1, u0, v0 + 1), tv);
+        const double c11 = mix(at(y0 + 1, u0 + 1, v0), at(y0 + 1, u0 + 1, v0 + 1), tv);
+        return mix(mix(c00, c01, tu), mix(c10, c11, tu), ty);
+    };
+
+    pool.parallelFor(ch, [&](int jb, int je) {
+        for (int y = jb; y < je; ++y) {
+            uint8_t *u = f.plane[1] + size_t(y) * f.stride[1];
+            uint8_t *v = f.plane[2] + size_t(y) * f.stride[2];
+            uint8_t *r0 = f.plane[0] + size_t(2 * y) * f.stride[0];
+            uint8_t *r1 = r0 + f.stride[0];
+            for (int x = 0; x < cw; ++x) {
+                const double uu = u[x], vv = v[x];
+                uint8_t *px[4] = {&r0[2 * x], &r0[2 * x + 1], &r1[2 * x], &r1[2 * x + 1]};
+                double avg = 0;
+                for (uint8_t *p : px) {
+                    avg += *p;
+                    *p = clampY(mix(*p, lookup(*p, uu, vv, 0), s));
+                }
+                avg /= 4;
+                u[x] = clampC(mix(uu, lookup(avg, uu, vv, 1), s));
+                v[x] = clampC(mix(vv, lookup(avg, uu, vv, 2), s));
+            }
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Stickers and overlays
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Converts straight ARGB into premultiplied Y', U', V' (chroma centred on 0,
+// stored +128) and alpha, so bilinear sampling gives clean edges.
+void argbToPremultiplied(uint32_t px, uint8_t &y, uint8_t &u, uint8_t &v, uint8_t &a)
+{
+    a = uint8_t(px >> 24);
+    double yy, uu, vv;
+    rgbToYuv(((px >> 16) & 255) / 255.0, ((px >> 8) & 255) / 255.0, (px & 255) / 255.0, yy, uu, vv);
+    const double k = a / 255.0;
+    y = clamp8(int(std::lround(yy * k)));
+    u = clamp8(int(std::lround((uu - 128) * k + 128)));
+    v = clamp8(int(std::lround((vv - 128) * k + 128)));
+}
+
+} // namespace
+
+void FunRenderer::prepareSticker()
+{
+    const RgbaImage &img = *m_params.stickerImage;
+    // Stickers never need more than ~512 px.
+    const int maxDim = 512;
+    const double scale = std::min(1.0, double(maxDim) / std::max(img.width, img.height));
+    m_stickerW = std::max(1, int(img.width * scale));
+    m_stickerH = std::max(1, int(img.height * scale));
+    for (auto &p : m_stickerPlanes)
+        p.resize(size_t(m_stickerW) * m_stickerH);
+    for (int y = 0; y < m_stickerH; ++y) {
+        const int sy = std::min(img.height - 1, int((y + 0.5) / scale));
+        for (int x = 0; x < m_stickerW; ++x) {
+            const int sx = std::min(img.width - 1, int((x + 0.5) / scale));
+            const size_t i = size_t(y) * m_stickerW + x;
+            argbToPremultiplied(img.pixels[size_t(sy) * img.width + sx], m_stickerPlanes[0][i], m_stickerPlanes[1][i],
+                                m_stickerPlanes[2][i], m_stickerPlanes[3][i]);
+        }
+    }
+    m_stickerSrc = m_params.stickerImage.get();
+}
+
+void FunRenderer::drawSticker(Frame &f, ThreadPool &pool)
+{
+    const RgbaImage *img = m_params.stickerImage.get();
+    if (!img || img->width <= 0 || img->height <= 0 || img->pixels.size() < size_t(img->width) * img->height)
+        return;
+    if (m_stickerSrc != img)
+        prepareSticker();
+    const int w = f.width, h = f.height;
+    const double sw = m_head.width * 1.1 * std::clamp(m_params.stickerScale, 0.3, 3.0);
+    const double sh = sw * m_stickerH / m_stickerW;
+    // Sticker art sits with its bottom edge on the top of the head.
+    const double x0 = m_head.cx - sw / 2;
+    const double bottom = m_head.top + m_head.width * 0.35;
+    const double y0 = bottom - sh;
+    const int ix0 = std::max(0, int(std::floor(x0))), ix1 = std::min(w, int(std::ceil(x0 + sw)));
+    const int iy0 = std::max(0, int(std::floor(y0))), iy1 = std::min(h, int(std::ceil(y0 + sh)));
+    if (ix0 >= ix1 || iy0 >= iy1)
+        return;
+    const double kx = m_stickerW / sw, ky = m_stickerH / sh;
+    const uint8_t *SY = m_stickerPlanes[0].data(), *SU = m_stickerPlanes[1].data(),
+                  *SV = m_stickerPlanes[2].data(), *SA = m_stickerPlanes[3].data();
+    const int stW = m_stickerW, stH = m_stickerH;
+
+    pool.parallelFor(iy1 - iy0, [&](int jb, int je) {
+        for (int j = jb; j < je; ++j) {
+            const int y = iy0 + j;
+            uint8_t *row = f.plane[0] + size_t(y) * f.stride[0];
+            const double sy = (y + 0.5 - y0) * ky - 0.5;
+            if (sy < -0.5 || sy > stH - 0.5)
+                continue;
+            for (int x = ix0; x < ix1; ++x) {
+                const double sx = (x + 0.5 - x0) * kx - 0.5;
+                if (sx < -0.5 || sx > stW - 0.5)
+                    continue;
+                const int a = sampleBilinear(SA, stW, stH, sx, sy);
+                if (a == 0)
+                    continue;
+                const int py = sampleBilinear(SY, stW, stH, sx, sy);
+                row[x] = clamp8(py + (row[x] * (255 - a) + 127) / 255);
+            }
+        }
+    });
+    const int cx0 = ix0 / 2, cx1 = (ix1 + 1) / 2, cy0 = iy0 / 2, cy1 = std::min(h / 2, (iy1 + 1) / 2);
+    pool.parallelFor(std::max(0, cy1 - cy0), [&](int jb, int je) {
+        for (int j = jb; j < je; ++j) {
+            const int y = cy0 + j;
+            uint8_t *u = f.plane[1] + size_t(y) * f.stride[1];
+            uint8_t *v = f.plane[2] + size_t(y) * f.stride[2];
+            const double sy = (2.0 * y + 1 - y0) * ky - 0.5;
+            if (sy < -0.5 || sy > stH - 0.5)
+                continue;
+            for (int x = cx0; x < std::min(cx1, w / 2); ++x) {
+                const double sx = (2.0 * x + 1 - x0) * kx - 0.5;
+                if (sx < -0.5 || sx > stW - 0.5)
+                    continue;
+                const int a = sampleBilinear(SA, stW, stH, sx, sy);
+                if (a == 0)
+                    continue;
+                const int pu = sampleBilinear(SU, stW, stH, sx, sy) - 128;
+                const int pv = sampleBilinear(SV, stW, stH, sx, sy) - 128;
+                u[x] = clamp8(128 + pu + ((u[x] - 128) * (255 - a)) / 255);
+                v[x] = clamp8(128 + pv + ((v[x] - 128) * (255 - a)) / 255);
+            }
+        }
+    });
+}
+
+void FunRenderer::prepareOverlay(int w, int h)
+{
+    const RgbaImage &img = *m_params.overlayImage;
+    const int cw = w / 2, ch = h / 2;
+    m_overlayY.resize(size_t(w) * h);
+    m_overlayA.resize(size_t(w) * h);
+    m_overlayU.assign(size_t(cw) * ch, 128);
+    m_overlayV.assign(size_t(cw) * ch, 128);
+    m_overlayCA.assign(size_t(cw) * ch, 0);
+    std::vector<uint8_t> u(size_t(w) * h), v(size_t(w) * h);
+    // Stretch to the frame (overlays are made for the output's aspect ratio).
+    for (int y = 0; y < h; ++y) {
+        const int sy = std::min(img.height - 1, int((y + 0.5) * img.height / h));
+        for (int x = 0; x < w; ++x) {
+            const int sx = std::min(img.width - 1, int((x + 0.5) * img.width / w));
+            const size_t i = size_t(y) * w + x;
+            argbToPremultiplied(img.pixels[size_t(sy) * img.width + sx], m_overlayY[i], u[i], v[i], m_overlayA[i]);
+        }
+    }
+    for (int y = 0; y < ch; ++y)
+        for (int x = 0; x < cw; ++x) {
+            const size_t a = size_t(2 * y) * w + 2 * x, b = a + w;
+            const size_t c = size_t(y) * cw + x;
+            m_overlayU[c] = uint8_t((u[a] + u[a + 1] + u[b] + u[b + 1] + 2) / 4);
+            m_overlayV[c] = uint8_t((v[a] + v[a + 1] + v[b] + v[b + 1] + 2) / 4);
+            m_overlayCA[c] = uint8_t((m_overlayA[a] + m_overlayA[a + 1] + m_overlayA[b] + m_overlayA[b + 1] + 2) / 4);
+        }
+    m_overlayW = w;
+    m_overlayH = h;
+    m_overlaySrc = m_params.overlayImage.get();
+}
+
+void FunRenderer::drawOverlay(Frame &f, ThreadPool &pool)
+{
+    const RgbaImage *img = m_params.overlayImage.get();
+    if (!img || img->width <= 0 || img->height <= 0 || img->pixels.size() < size_t(img->width) * img->height)
+        return;
+    const int w = f.width, h = f.height, cw = w / 2, ch = h / 2;
+    if (m_overlaySrc != img || m_overlayW != w || m_overlayH != h)
+        prepareOverlay(w, h);
+    pool.parallelFor(h, [&](int jb, int je) {
+        for (int y = jb; y < je; ++y) {
+            uint8_t *row = f.plane[0] + size_t(y) * f.stride[0];
+            const uint8_t *oy = &m_overlayY[size_t(y) * w], *oa = &m_overlayA[size_t(y) * w];
+            for (int x = 0; x < w; ++x)
+                if (oa[x])
+                    row[x] = clamp8(oy[x] + (row[x] * (255 - oa[x]) + 127) / 255);
+        }
+    });
+    pool.parallelFor(ch, [&](int jb, int je) {
+        for (int y = jb; y < je; ++y) {
+            uint8_t *u = f.plane[1] + size_t(y) * f.stride[1];
+            uint8_t *v = f.plane[2] + size_t(y) * f.stride[2];
+            const size_t base = size_t(y) * cw;
+            for (int x = 0; x < cw; ++x) {
+                const int a = m_overlayCA[base + x];
+                if (!a)
+                    continue;
+                u[x] = clamp8(m_overlayU[base + x] + ((u[x] - 128) * (255 - a)) / 255);
+                v[x] = clamp8(m_overlayV[base + x] + ((v[x] - 128) * (255 - a)) / 255);
+            }
+        }
+    });
+}
+
+} // namespace cam

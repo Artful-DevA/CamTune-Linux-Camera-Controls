@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "Blur.h"
+#include "Frame.h"
+#include "Params.h"
+#include "ThreadPool.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace cam {
+
+// Parses an Adobe/Resolve .cube 3D LUT. Returns false with a message on error.
+bool parseCubeLut(const std::string &text, CubeLut &out, std::string &error);
+bool loadCubeLut(const std::string &path, CubeLut &out, std::string &error);
+
+// Where the person's head is, in luma pixels of the current frame.
+struct HeadPosition {
+    bool found = false;
+    double cx = 0, cy = 0; // centre of the head
+    double top = 0;        // top of the head
+    double width = 0;      // head width
+};
+
+// Estimates the head from a person mask (255 = person, luma resolution).
+HeadPosition findHead(const uint8_t *mask, int w, int h);
+
+// Fun filters, head stickers, custom looks and overlays (see EffectParams).
+// Not thread-safe; owned by the processing thread.
+class FunRenderer {
+public:
+    void setParams(const EffectParams &p);
+    bool active() const;
+    // Whether apply() would use a person mask to find the head.
+    bool needsHead() const;
+    // mask: person mask at the frame's luma resolution, or null.
+    void apply(Frame &frame, ThreadPool &pool, const uint8_t *mask);
+
+private:
+    void trackHead(const uint8_t *mask, int w, int h);
+    void applyLook(Frame &f, ThreadPool &pool);
+    void applyDistortion(Frame &f, ThreadPool &pool);
+    void applyCustomLook(Frame &f, ThreadPool &pool);
+    void drawSticker(Frame &f, ThreadPool &pool);
+    void drawOverlay(Frame &f, ThreadPool &pool);
+    void prepareSticker();
+    void prepareOverlay(int w, int h);
+    void prepareLookTable();
+
+    EffectParams m_params;
+    uint64_t m_frame = 0;
+    uint32_t m_rng = 0x9e3779b9u;
+
+    HeadPosition m_head;      // smoothed
+    int m_headMissing = 0;    // frames since the head was last seen
+
+    std::vector<uint8_t> m_copy[3]; // source planes for warps / neighbourhood filters
+    std::vector<uint8_t> m_tmp;
+    GaussianBlur m_blur;
+
+    // Sticker converted to Y, U, V, A at its own resolution.
+    const RgbaImage *m_stickerSrc = nullptr;
+    int m_stickerW = 0, m_stickerH = 0;
+    std::vector<uint8_t> m_stickerPlanes[4];
+
+    // Overlay converted at frame resolution.
+    const RgbaImage *m_overlaySrc = nullptr;
+    int m_overlayW = 0, m_overlayH = 0;
+    std::vector<uint8_t> m_overlayY, m_overlayA, m_overlayU, m_overlayV, m_overlayCA;
+
+    // Custom look as a YUV -> YUV grid.
+    const CubeLut *m_lookSrc = nullptr;
+    static constexpr int kLookGrid = 33;
+    std::vector<uint8_t> m_lookTable; // kLookGrid^3 * 3
+};
+
+} // namespace cam

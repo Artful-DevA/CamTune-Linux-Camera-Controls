@@ -184,6 +184,28 @@ void draw(QPainter &p, Name n, const QColor &c)
         path.lineTo(18, 12);
         p.drawPath(path);
         break;
+    case Name::Fun: { // sparkles
+        auto star = [&](double cx, double cy, double r) {
+            QPainterPath s;
+            s.moveTo(cx, cy - r);
+            s.quadTo(cx, cy, cx + r, cy);
+            s.quadTo(cx, cy, cx, cy + r);
+            s.quadTo(cx, cy, cx - r, cy);
+            s.quadTo(cx, cy, cx, cy - r);
+            p.drawPath(s);
+        };
+        star(10, 13, 7.5);
+        star(18, 6, 3.5);
+        star(18.5, 18.5, 2.5);
+        break;
+    }
+    case Name::Add:
+        path.moveTo(6, 12);
+        path.lineTo(18, 12);
+        path.moveTo(12, 6);
+        path.lineTo(12, 18);
+        p.drawPath(path);
+        break;
     }
 }
 

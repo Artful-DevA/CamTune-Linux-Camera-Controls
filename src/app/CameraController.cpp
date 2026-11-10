@@ -2,6 +2,8 @@
 #include "CameraController.h"
 
 #include "AppSettings.h"
+#include "FunAssets.h"
+#include "core/Fun.h"
 #include "ImageUtil.h"
 
 #include <QDir>
@@ -317,6 +319,9 @@ Preset CameraController::capturePreset(const QString &name, bool framing, bool c
     p.effects = m_effects;
     p.effects.backgroundImage.reset();
     p.effects.maskImage.reset();
+    p.effects.look.reset();
+    p.effects.stickerImage.reset();
+    p.effects.overlayImage.reset();
     return p;
 }
 
@@ -384,9 +389,57 @@ void CameraController::prepareEffectImages()
         if (!m_maskData)
             Q_EMIT controlError(tr("Could not load mask image “%1”.").arg(mask));
     }
+    // Fun filter assets: decoded once per file, scaled by the renderer.
+    const QString look = QString::fromStdString(m_effects.lookPath);
+    const bool needLook = m_effects.filter == cam::FunFilter::CustomLook && !look.isEmpty();
+    if (!needLook) {
+        changed |= bool(m_look);
+        m_look.reset();
+        m_preparedLook.clear();
+    } else if (look != m_preparedLook) {
+        auto lut = std::make_shared<cam::CubeLut>();
+        std::string err;
+        if (cam::loadCubeLut(look.toStdString(), *lut, err)) {
+            m_look = lut;
+        } else {
+            m_look.reset();
+            Q_EMIT controlError(tr("Could not load the look “%1”: %2")
+                                    .arg(QFileInfo(look).fileName(), QString::fromStdString(err)));
+        }
+        m_preparedLook = look;
+        changed = true;
+    }
+    const QString sticker = QString::fromStdString(m_effects.sticker);
+    if (sticker.isEmpty()) {
+        changed |= bool(m_sticker);
+        m_sticker.reset();
+        m_preparedSticker.clear();
+    } else if (sticker != m_preparedSticker) {
+        m_sticker = fun::toRgba(fun::loadSticker(sticker), 512);
+        if (!m_sticker)
+            Q_EMIT controlError(tr("Could not load the sticker “%1”.").arg(QFileInfo(sticker).fileName()));
+        m_preparedSticker = sticker;
+        changed = true;
+    }
+    const QString overlay = QString::fromStdString(m_effects.overlayPath);
+    if (overlay.isEmpty()) {
+        changed |= bool(m_overlay);
+        m_overlay.reset();
+        m_preparedOverlay.clear();
+    } else if (overlay != m_preparedOverlay) {
+        m_overlay = fun::toRgba(loadImage(overlay), 1920);
+        if (!m_overlay)
+            Q_EMIT controlError(tr("Could not load the overlay “%1”.").arg(QFileInfo(overlay).fileName()));
+        m_preparedOverlay = overlay;
+        changed = true;
+    }
+
     m_preparedW = w;
     m_preparedH = h;
 
+    m_effects.look = m_look;
+    m_effects.stickerImage = m_sticker;
+    m_effects.overlayImage = m_overlay;
     m_effects.backgroundImage = m_bgFrame;
     m_effects.maskImage = m_maskData;
     m_effects.maskWidth = m_maskData ? m_maskW : 0;

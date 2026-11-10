@@ -6,6 +6,7 @@
 #include "core/PersonSegmenter.h"
 #include "core/Frame.h"
 #include "core/Framing.h"
+#include "core/Fun.h"
 #include "core/Mailbox.h"
 #include "core/MjpegDecoder.h"
 #include "core/Processor.h"
@@ -24,6 +25,7 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -633,6 +635,157 @@ TEST(person_segmenter_runs)
     fx.setParams(e);
     fx.apply(f, pool);
     CHECK(fx.personDetectionAvailable());
+}
+
+TEST(cube_lut_parsing)
+{
+    CubeLut lut;
+    std::string err;
+    const std::string identity = "TITLE \"id\"\n# comment\nLUT_3D_SIZE 2\n"
+                                 "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+    CHECK(parseCubeLut(identity, lut, err));
+    CHECK(lut.size == 2 && lut.rgb.size() == 24);
+    CHECK(!parseCubeLut("LUT_3D_SIZE 2\n0 0 0\n", lut, err)); // too few entries
+    CHECK(!parseCubeLut("LUT_1D_SIZE 4\n0 0 0\n", lut, err));
+    CHECK(!parseCubeLut("hello", lut, err));
+
+    // Identity look leaves the picture (nearly) unchanged; an inverting look inverts it.
+    Frame src;
+    src.allocI420(64, 48);
+    renderTestPattern(src, 1);
+    ThreadPool pool(2);
+    auto run = [&](const std::string &text, Frame &out) {
+        auto l = std::make_shared<CubeLut>();
+        CHECK(parseCubeLut(text, *l, err));
+        out.allocI420(64, 48);
+        std::memcpy(out.plane[0], src.plane[0], src.i420Size());
+        EffectParams e;
+        e.filter = FunFilter::CustomLook;
+        e.filterStrength = 1.0;
+        e.look = l;
+        FunRenderer fun;
+        fun.setParams(e);
+        CHECK(fun.active());
+        fun.apply(out, pool, nullptr);
+    };
+    Frame same, inverted;
+    run(identity, same);
+    int maxDiff = 0;
+    for (size_t i = 0; i < size_t(64 * 48); ++i)
+        maxDiff = std::max(maxDiff, std::abs(same.plane[0][i] - src.plane[0][i]));
+    CHECK(maxDiff <= 6);
+    run("LUT_3D_SIZE 2\n1 1 1\n0 1 1\n1 0 1\n0 0 1\n1 1 0\n0 1 0\n1 0 0\n0 0 0\n", inverted);
+    // A bright test-pattern pixel becomes dark.
+    int bright = 0;
+    for (size_t i = 1; i < size_t(64 * 48); ++i)
+        if (src.plane[0][i] > src.plane[0][bright])
+            bright = int(i);
+    CHECK(inverted.plane[0][bright] < 80);
+}
+
+TEST(head_finding)
+{
+    const int w = 160, h = 120;
+    std::vector<uint8_t> mask(size_t(w) * h, 0);
+    // A head (circle) at (100, 40) r=15 on top of shoulders.
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const double dx = x - 100, dy = y - 40;
+            if (dx * dx + dy * dy < 15 * 15 || (y > 60 && std::abs(x - 100) < 45))
+                mask[size_t(y) * w + x] = 255;
+        }
+    HeadPosition head = findHead(mask.data(), w, h);
+    CHECK(head.found);
+    CHECK(std::abs(head.cx - 100) < 4);
+    CHECK(std::abs(head.top - 25) < 3);
+    CHECK(head.width > 20 && head.width < 36);
+    std::fill(mask.begin(), mask.end(), 0);
+    CHECK(!findHead(mask.data(), w, h).found);
+}
+
+TEST(fun_filters_run)
+{
+    const int w = 128, h = 96;
+    Frame src;
+    src.allocI420(w, h);
+    renderTestPattern(src, 2);
+    ThreadPool pool(2);
+    for (int i = 1; i < int(FunFilter::Count); ++i) {
+        if (FunFilter(i) == FunFilter::CustomLook)
+            continue;
+        Frame f;
+        f.allocI420(w, h);
+        std::memcpy(f.plane[0], src.plane[0], src.i420Size());
+        EffectParams e;
+        e.filter = FunFilter(i);
+        e.filterStrength = 1.0;
+        FunRenderer fun;
+        fun.setParams(e);
+        CHECK(fun.active());
+        for (int k = 0; k < 3; ++k) // animated filters change over frames
+            fun.apply(f, pool, nullptr);
+        bool changed = false, inRange = true;
+        for (size_t j = 0; j < src.i420Size(); ++j) {
+            changed |= f.plane[0][j] != src.plane[0][j];
+            inRange &= f.plane[0][j] >= 16 && f.plane[0][j] <= 240;
+        }
+        if (!changed)
+            std::printf("  filter %d left the picture unchanged\n", i);
+        CHECK(changed);
+        CHECK(inRange);
+    }
+    // Zero strength or "None" is a no-op.
+    EffectParams off;
+    FunRenderer fun;
+    fun.setParams(off);
+    CHECK(!fun.active());
+}
+
+TEST(sticker_and_overlay_placement)
+{
+    const int w = 160, h = 120;
+    ThreadPool pool(2);
+    std::vector<uint8_t> mask(size_t(w) * h, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const double dx = x - 50, dy = y - 60;
+            if (dx * dx + dy * dy < 14 * 14 || (y > 80 && std::abs(x - 50) < 40))
+                mask[size_t(y) * w + x] = 255;
+        }
+    auto sticker = std::make_shared<RgbaImage>();
+    sticker->width = 20;
+    sticker->height = 10;
+    sticker->pixels.assign(200, 0xffff0000u); // opaque red
+    EffectParams e;
+    e.stickerImage = sticker;
+    FunRenderer fun;
+    fun.setParams(e);
+    CHECK(fun.active() && fun.needsHead());
+    Frame f;
+    f.allocI420(w, h);
+    std::memset(f.plane[0], 16, size_t(w) * h);
+    std::memset(f.plane[1], 128, size_t(w / 2) * (h / 2) * 2);
+    fun.apply(f, pool, mask.data());
+    // Red sits just above the head (top at y=46), centred on x=50; not elsewhere.
+    CHECK(f.plane[2][size_t(22) * f.stride[2] + 25] > 200); // V high = red, at luma (50, 44)
+    CHECK(f.plane[2][size_t(22) * f.stride[2] + 60] == 128); // far right untouched
+
+    // Full-frame overlay: opaque white left half, transparent right half.
+    auto overlay = std::make_shared<RgbaImage>();
+    overlay->width = 2;
+    overlay->height = 1;
+    overlay->pixels = {0xffffffffu, 0x00000000u};
+    EffectParams o;
+    o.overlayImage = overlay;
+    FunRenderer fo;
+    fo.setParams(o);
+    Frame g;
+    g.allocI420(w, h);
+    std::memset(g.plane[0], 16, size_t(w) * h);
+    std::memset(g.plane[1], 128, size_t(w / 2) * (h / 2) * 2);
+    fo.apply(g, pool, nullptr);
+    CHECK(g.plane[0][size_t(60) * g.stride[0] + 10] > 230);
+    CHECK(g.plane[0][size_t(60) * g.stride[0] + 150] == 16);
 }
 
 // The camera must be released when neither the preview nor the virtual camera

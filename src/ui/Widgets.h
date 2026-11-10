@@ -8,6 +8,7 @@
 #include <functional>
 
 class QDoubleSpinBox;
+class QGridLayout;
 class QHBoxLayout;
 class QLabel;
 class QSlider;
@@ -98,5 +99,33 @@ QLabel *hintLabel(const QString &text);
 
 // A compact icon-only tool button.
 QToolButton *iconButton(const QIcon &icon, const QString &tooltip, bool checkable = false);
+
+// A grid of picture tiles (thumbnail + name) with one selected tile, used for
+// filters, stickers and backgrounds. The user's own items can be removed from
+// the right-click menu.
+class TileGrid : public QWidget {
+    Q_OBJECT
+public:
+    explicit TileGrid(int columns = 3, QSize iconSize = QSize(88, 50), QWidget *parent = nullptr);
+
+    void clear();
+    void addTile(const QString &id, const QString &label, const QIcon &icon, bool removable = false,
+                 const QString &tooltip = QString());
+    // Selects without emitting chosen(); an unknown id clears the selection.
+    void setCurrent(const QString &id);
+    QString current() const { return m_current; }
+    bool contains(const QString &id) const;
+
+Q_SIGNALS:
+    void chosen(const QString &id);
+    void removeRequested(const QString &id);
+
+private:
+    int m_columns;
+    QSize m_iconSize;
+    QString m_current;
+    QGridLayout *m_grid;
+    QList<QToolButton *> m_tiles;
+};
 
 } // namespace ui

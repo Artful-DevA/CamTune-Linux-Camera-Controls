@@ -85,6 +85,32 @@ enum class EffectMode : int {
 
 enum class BackgroundFill : int { Blur = 0, Color = 1, Image = 2 };
 
+// Fun picture filters, applied after the background effect.
+enum class FunFilter : int {
+    None = 0,
+    // Looks
+    Mono, Sepia, OldFilm, Comic, Sketch, Neon, Pixel, Thermal, NightVision, Glitch, Negative,
+    // Silly distortions, centred on the person's head when it can be found
+    BigHead, TinyHead, Swirl, Funhouse, MirrorTwin, Squish,
+    // A user-supplied .cube color look (EffectParams::lookPath)
+    CustomLook,
+    Count
+};
+
+// Straight (not premultiplied) ARGB image, row-major.
+struct RgbaImage {
+    int width = 0, height = 0;
+    std::vector<uint32_t> pixels;
+};
+
+// A 3D color lookup table from a .cube file: size^3 RGB triplets, red fastest.
+struct CubeLut {
+    int size = 0;
+    std::vector<float> rgb;
+    float domainMin[3] = {0, 0, 0};
+    float domainMax[3] = {1, 1, 1};
+};
+
 struct EffectParams {
     EffectMode mode = EffectMode::Off;
     BackgroundFill fill = BackgroundFill::Blur;
@@ -100,10 +126,20 @@ struct EffectParams {
     std::string backgroundImagePath;
     std::string maskImagePath;
 
+    FunFilter filter = FunFilter::None;
+    double filterStrength = 0.7;        // 0 .. 1
+    std::string lookPath;               // .cube file for FunFilter::CustomLook
+    std::string sticker;                // "" none, "builtin:<id>" or an image path
+    double stickerScale = 1.0;          // 0.5 .. 2, relative to the head width
+    std::string overlayPath;            // full-frame image drawn on top (transparency respected)
+
     // Prepared by the UI layer at the current output size (I420 / 8-bit plane).
     std::shared_ptr<const Frame> backgroundImage;
     std::shared_ptr<const std::vector<uint8_t>> maskImage; // w*h, 255 = foreground
     int maskWidth = 0, maskHeight = 0;
+    std::shared_ptr<const CubeLut> look;
+    std::shared_ptr<const RgbaImage> stickerImage;
+    std::shared_ptr<const RgbaImage> overlayImage;
 };
 
 enum class OutputPixelFormat : int { I420 = 0, YUYV = 1 };

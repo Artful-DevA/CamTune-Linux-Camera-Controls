@@ -17,6 +17,7 @@ namespace ui {
 class ColorButton;
 class PreviewWidget;
 class SliderRow;
+class TileGrid;
 
 // Inspector page for background effects: one "Mode" choice, then only the
 // properties that mode uses.
@@ -38,6 +39,10 @@ private:
     void updateVisibility();
     void updateOverlay();
     QWidget *fileRow(const QString &label, QLineEdit *&edit, const QString &dialogTitle);
+    void rebuildGallery();
+    void addBackgroundImage();
+    // Shows `path` behind the person, switching to "Replace background" if needed.
+    void useBackgroundImage(const QString &path);
 
     app::CameraController &m_controller;
     PreviewWidget *m_preview;
@@ -52,7 +57,8 @@ private:
     QWidget *m_colorRow;
     ColorButton *m_fillColor;
     QWidget *m_imageRow;
-    QLineEdit *m_bgImage;
+    TileGrid *m_gallery;
+    QString m_bgPath;
 
     SliderRow *m_strength;
     SliderRow *m_softness;

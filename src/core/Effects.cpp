@@ -35,6 +35,7 @@ void EffectsRenderer::setParams(const EffectParams &p)
                         p.blurRegions != o.blurRegions || p.maskImage != o.maskImage ||
                         p.maskWidth != o.maskWidth || p.maskHeight != o.maskHeight;
     m_params = p;
+    m_fun.setParams(p);
     if (shapeChanged)
         m_maskDirty = true;
 }
@@ -235,12 +236,32 @@ double EffectsRenderer::blurSigma(int w, int h) const
 
 void EffectsRenderer::apply(Frame &frame, ThreadPool &pool)
 {
-    if (m_params.mode == EffectMode::Off || frame.format != PixelFormat::I420)
+    if (frame.format != PixelFormat::I420)
         return;
+    const bool fun = m_fun.active();
+    // Fun filters that follow the head need a person mask. When the background
+    // effect computes one it is shared; otherwise compute it here, before the
+    // background changes the picture.
+    const uint8_t *personMask = nullptr;
+    if (fun && m_fun.needsHead() && m_params.mode != EffectMode::Person) {
+        if (m_segmenter.compute(frame, pool, 0.2, m_headMask))
+            personMask = m_headMask.data();
+    }
+    const uint8_t *bgMask = applyBackground(frame, pool, personMask);
+    if (bgMask)
+        personMask = bgMask;
+    if (fun)
+        m_fun.apply(frame, pool, personMask);
+}
+
+const uint8_t *EffectsRenderer::applyBackground(Frame &frame, ThreadPool &pool, const uint8_t *)
+{
+    if (m_params.mode == EffectMode::Off)
+        return nullptr;
     if (m_params.mode == EffectMode::BlurRegions && m_params.blurRegions.empty())
-        return; // nothing to blur
+        return nullptr; // nothing to blur
     if (m_params.mode == EffectMode::MaskImage && !m_params.maskImage)
-        return; // no mask loaded yet
+        return nullptr; // no mask loaded yet
     const int w = frame.width, h = frame.height;
 
     if (m_params.mode == EffectMode::BlurAll) {
@@ -250,14 +271,14 @@ void EffectsRenderer::apply(Frame &frame, ThreadPool &pool)
             m_blur.blur(frame.plane[p], frame.stride[p], frame.plane[p], frame.stride[p], pw, ph,
                         p == 0 ? sigma : sigma * 0.5, &pool);
         }
-        return;
+        return nullptr;
     }
 
     if (m_params.mode == EffectMode::Person) {
         // Softness slider is 0..30 %.
         const double softness = std::clamp(m_params.feather / 0.3, 0.0, 1.0);
         if (!m_segmenter.compute(frame, pool, softness, m_mask))
-            return; // model unavailable: leave the picture untouched
+            return nullptr; // model unavailable: leave the picture untouched
         makeChromaMask(w, h);
         m_maskW = w;
         m_maskH = h;
@@ -277,7 +298,10 @@ void EffectsRenderer::apply(Frame &frame, ThreadPool &pool)
     } else {
         buildBackground(frame, &pool);
     }
+    // The person mask is not touched by compositing, so fun filters can reuse it.
+    const bool person = m_params.mode == EffectMode::Person;
     composite(frame, pool);
+    return person ? m_mask.data() : nullptr;
 }
 
 bool EffectsRenderer::personDetectionAvailable() { return m_segmenter.available(); }

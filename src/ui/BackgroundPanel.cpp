@@ -5,12 +5,17 @@
 #include "PreviewWidget.h"
 #include "Widgets.h"
 #include "app/CameraController.h"
+#include "app/FunAssets.h"
 #include "app/ImageUtil.h"
 
 #include <QComboBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QHash>
+#include <QImageReader>
+#include <QMessageBox>
 #include <QLabel>
+#include <QFileInfo>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
@@ -146,8 +151,40 @@ BackgroundPanel::BackgroundPanel(app::CameraController &controller, PreviewWidge
     m_colorRow = propertyRow(tr("Color"), m_fillColor);
     l->addWidget(m_colorRow);
     connect(m_fillColor, &ColorButton::colorChanged, this, &BackgroundPanel::push);
-    m_imageRow = fileRow(tr("Image file"), m_bgImage, tr("Choose Background Image"));
+    // Background gallery: built-in pictures and the user's own.
+    m_imageRow = new QWidget;
+    auto *gl = new QVBoxLayout(m_imageRow);
+    gl->setContentsMargins(0, 4, 0, 4);
+    gl->setSpacing(4);
+    m_gallery = new TileGrid(3, QSize(88, 50));
+    gl->addWidget(m_gallery);
+    auto *addImage = new QPushButton(icons::get(icons::Name::Add), tr("Add Your Own Image…"));
+    auto *addRow = new QHBoxLayout;
+    addRow->setContentsMargins(10, 0, 10, 0);
+    addRow->addWidget(addImage);
+    addRow->addStretch(1);
+    gl->addLayout(addRow);
+    auto *galleryHint = hintLabel(tr("Your images are copied into CamTune, so they stay available. "
+                                     "Right-click one of your images to remove it."));
+    galleryHint->setWordWrap(true);
+    galleryHint->setContentsMargins(10, 0, 10, 0);
+    gl->addWidget(galleryHint);
     l->addWidget(m_imageRow);
+    rebuildGallery();
+    connect(addImage, &QPushButton::clicked, this, &BackgroundPanel::addBackgroundImage);
+    connect(m_gallery, &TileGrid::chosen, this, [this](const QString &id) {
+        useBackgroundImage(id.startsWith(QLatin1String("builtin:")) ? app::fun::builtinBackgroundPath(id.mid(8))
+                                                                    : id);
+    });
+    connect(m_gallery, &TileGrid::removeRequested, this, [this](const QString &id) {
+        if (id == m_bgPath) {
+            m_bgPath.clear();
+            push();
+        }
+        app::fun::removeFromLibrary(app::fun::Library::Backgrounds, id);
+        rebuildGallery();
+        syncFromModel();
+    });
 
     m_strength = new SliderRow(tr("Blur amount"), 0, 1, 0.5, 0, QStringLiteral(" %"), 100);
     m_softness = new SliderRow(tr("Edge softness"), 0, 0.3, 0.08, 0, QStringLiteral(" %"), 100 / 0.3);
@@ -193,6 +230,70 @@ BackgroundPanel::BackgroundPanel(app::CameraController &controller, PreviewWidge
     });
 
     syncFromModel();
+}
+
+void BackgroundPanel::rebuildGallery()
+{
+    static QHash<QString, QIcon> builtinIcons; // drawing them takes a moment
+    m_gallery->clear();
+    for (const auto &item : app::fun::builtinBackgrounds()) {
+        QIcon &icon = builtinIcons[item.id];
+        if (icon.isNull()) {
+            QPixmap pm = QPixmap::fromImage(app::fun::builtinBackgroundPreview(item.id, 176, 100));
+            pm.setDevicePixelRatio(2);
+            icon = QIcon(pm);
+        }
+        m_gallery->addTile(QStringLiteral("builtin:") + item.id, item.name, icon);
+    }
+    auto thumb = [](const QString &path) {
+        QImageReader r(path);
+        r.setAutoTransform(true);
+        if (r.size().isValid())
+            r.setScaledSize(r.size().scaled(176, 100, Qt::KeepAspectRatioByExpanding));
+        QPixmap pm = QPixmap::fromImage(r.read());
+        if (!pm.isNull()) {
+            pm = pm.copy((pm.width() - 176) / 2, (pm.height() - 100) / 2, 176, 100);
+            pm.setDevicePixelRatio(2);
+        }
+        return QIcon(pm);
+    };
+    for (const QString &path : app::fun::libraryFiles(app::fun::Library::Backgrounds))
+        m_gallery->addTile(path, QFileInfo(path).completeBaseName(), thumb(path), true, QFileInfo(path).fileName());
+    // Keep showing an image picked from elsewhere before the gallery existed.
+    if (!m_bgPath.isEmpty() && app::fun::builtinBackgroundId(m_bgPath).isEmpty() &&
+        !app::fun::inLibrary(app::fun::Library::Backgrounds, m_bgPath) && QFileInfo::exists(m_bgPath))
+        m_gallery->addTile(m_bgPath, QFileInfo(m_bgPath).completeBaseName(), thumb(m_bgPath), false, m_bgPath);
+}
+
+void BackgroundPanel::addBackgroundImage()
+{
+    const QString f = QFileDialog::getOpenFileName(this, tr("Add Background Image"),
+                                                   QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
+                                                   tr("Images (*.png *.jpg *.jpeg *.webp *.bmp)"));
+    if (f.isEmpty())
+        return;
+    QString error;
+    const QString stored = app::fun::importToLibrary(app::fun::Library::Backgrounds, f, &error);
+    if (stored.isEmpty()) {
+        QMessageBox::warning(this, tr("Add Background Image"), error);
+        return;
+    }
+    m_bgPath = stored;
+    rebuildGallery();
+    useBackgroundImage(stored);
+}
+
+void BackgroundPanel::useBackgroundImage(const QString &path)
+{
+    cancelInteraction();
+    cam::EffectParams e = m_controller.effects();
+    e.backgroundImagePath = path.toStdString();
+    e.fill = cam::BackgroundFill::Image;
+    // Modes that don't replace the background switch to replacing it behind the person.
+    if (e.mode == cam::EffectMode::Off || e.mode == cam::EffectMode::BlurAll ||
+        e.mode == cam::EffectMode::BlurRegions)
+        e.mode = cam::EffectMode::Person;
+    m_controller.setEffects(e);
 }
 
 QWidget *BackgroundPanel::fileRow(const QString &label, QLineEdit *&edit, const QString &dialogTitle)
@@ -271,7 +372,7 @@ void BackgroundPanel::push()
     e.blurStrength = m_strength->value();
     e.feather = m_softness->value();
     e.fillColor = m_fillColor->color().rgba();
-    e.backgroundImagePath = m_bgImage->text().trimmed().toStdString();
+    e.backgroundImagePath = m_bgPath.toStdString();
     e.foregroundEllipse = m_shape->currentData().toInt() == 1;
     e.maskImagePath = m_maskImage->text().trimmed().toStdString();
     e.keyColor = m_keyColor->color().rgba();
@@ -289,7 +390,19 @@ void BackgroundPanel::syncFromModel()
     m_strength->setValue(e.blurStrength);
     m_softness->setValue(e.feather);
     m_fillColor->setColor(QColor::fromRgba(e.fillColor));
-    m_bgImage->setText(QString::fromStdString(e.backgroundImagePath));
+    m_bgPath = QString::fromStdString(e.backgroundImagePath);
+    {
+        const QString builtin = app::fun::builtinBackgroundId(m_bgPath);
+        QString id = builtin.isEmpty() ? m_bgPath : QStringLiteral("builtin:") + builtin;
+        if (!id.isEmpty() && !m_gallery->contains(id)) {
+            // An image chosen before the gallery existed (or elsewhere on disk).
+            rebuildGallery();
+        }
+        const Mode m = modeFromModel();
+        const bool showsImage = e.fill == cam::BackgroundFill::Image &&
+                                (m == ReplaceBehind || m == GreenScreen || m == Shape || m == MaskImage);
+        m_gallery->setCurrent(showsImage ? id : QString());
+    }
     m_shape->setCurrentIndex(e.foregroundEllipse ? 0 : 1);
     m_maskImage->setText(QString::fromStdString(e.maskImagePath));
     m_keyColor->setColor(QColor::fromRgba(e.keyColor));
@@ -308,7 +421,7 @@ void BackgroundPanel::updateVisibility()
     const Mode m = modeFromModel();
     const cam::EffectParams &e = m_controller.effects();
     static const char *descriptions[] = {
-        QT_TR_NOOP("No background effect."),
+        QT_TR_NOOP("No background effect. Pick a picture below to put it behind you."),
         QT_TR_NOOP("Detects you and blurs everything behind you. Runs locally."),
         QT_TR_NOOP("Detects you and places an image or color behind you. Runs locally."),
         QT_TR_NOOP("Softens the whole picture."),
@@ -325,7 +438,8 @@ void BackgroundPanel::updateVisibility()
     if (auto *view = qobject_cast<QListView *>(m_fill->view()))
         view->setRowHidden(m_fill->findData(int(cam::BackgroundFill::Blur)), m == ReplaceBehind);
     m_colorRow->setVisible(replaces && e.fill == cam::BackgroundFill::Color);
-    m_imageRow->setVisible(replaces && e.fill == cam::BackgroundFill::Image);
+    // The gallery is always offered: picking a picture switches to replacing the background.
+    m_imageRow->setVisible(m != Regions);
     m_keyRow->setVisible(m == GreenScreen);
     m_similarity->setVisible(m == GreenScreen);
     m_smoothness->setVisible(m == GreenScreen);

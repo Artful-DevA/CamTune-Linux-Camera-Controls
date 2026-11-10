@@ -26,7 +26,8 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
   it has zoom, fit, Mirror and Flip.
 - **Inspector (right):** an icon rail switches between *Picture* (light, color,
   detail) · *Framing* (transform, orientation, aspect, crop) · *Background* (blur
-  or replace behind you, green screen…) · *Camera* (capture format and the
+  or replace behind you, picture gallery, green screen…) · *Fun* (filters,
+  stickers, overlays, custom looks) · *Camera* (capture format and the
   settings stored in the webcam) · *Output* (virtual camera resolution and frame
   rate). Every section collapses and has its own reset.
 - **Status bar:** camera state, input format/fps, virtual camera state and
@@ -64,7 +65,17 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
   internet, no extra libraries. The mask is refined against the full-resolution
   picture so hair and shoulders stay crisp, and the background is blurred
   without your outline bleeding into it. Replace the background with blur, a
-  solid color or an image.
+  solid color or a picture from the gallery: seven built-in backgrounds plus
+  your own images (**Add Your Own Image…** copies them into
+  `~/.local/share/CamTune/backgrounds`).
+- **Fun page** – filters (Black & White, Sepia, Old Film, Comic, Sketch, Neon,
+  Pixel Art, Thermal, Night Vision, Glitch, Negative), silly face effects that
+  follow your head (Big Head, Tiny Head, Swirl, Funhouse, Mirror Twin, Squish),
+  head stickers (party hat, crown, cat or bunny ears, halo, devil horns, or
+  your own transparent PNG), full-frame overlays (frames, logos), and your own
+  color looks from `.cube` LUT files. Everything is local; head tracking reuses
+  the person detection. Your stickers, overlays and looks live in
+  `~/.local/share/CamTune/`.
 - **Effects without AI** – blur the entire image, blur drawn regions, keep a
   drawn ellipse/rectangle sharp, a fixed mask image, or chroma key (with color
   picker). Depth-camera masking is not implemented.
@@ -244,8 +255,12 @@ via `mokutil`; the package installers usually walk you through it.
 
 Notes:
 
-- Leave CamTune running (closing the window keeps it in the tray). With
-  *File → Preferences → Start CamTune when I log in* the virtual camera is always there.
+- Call apps only list the CamTune camera if CamTune is already running when
+  they start. Let CamTune start at login (it offers this the first time the
+  virtual camera runs; also *File → Preferences*): it waits hidden in the tray
+  and turns the webcam on only while an app actually uses the CamTune camera
+  (needs v4l2loopback 0.12.6 or newer; older versions keep the webcam on while
+  the virtual camera is on).
 - Only one app can use a webcam at a time. While CamTune's window is open or
   the virtual camera is on, CamTune holds the webcam, so other apps must use the
   **CamTune** camera; picking the real webcam there gives “camera in use”.
