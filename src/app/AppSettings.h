@@ -48,6 +48,9 @@ public:
     int lastTab() const;
     void setLastTab(int i);
     bool firstRun() const;
+    // Whether the "keep the virtual camera ready at login" offer was shown.
+    bool offeredReadyAtLogin() const;
+    void setOfferedReadyAtLogin(bool v);
     // Whether the user (or first-run auto-selection) has chosen a camera before.
     bool hasCameraChoice() const;
     void setHasCameraChoice(bool v);

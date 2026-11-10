@@ -93,6 +93,12 @@ int AppSettings::lastTab() const { return m_settings.value(QStringLiteral("windo
 void AppSettings::setLastTab(int i) { m_settings.setValue(QStringLiteral("window/lastTab"), i); }
 bool AppSettings::firstRun() const { return !m_settings.value(QStringLiteral("prefs/initialized"), false).toBool(); }
 
+bool AppSettings::offeredReadyAtLogin() const
+{
+    return m_settings.value(QStringLiteral("prefs/offeredReadyAtLogin"), false).toBool();
+}
+void AppSettings::setOfferedReadyAtLogin(bool v) { m_settings.setValue(QStringLiteral("prefs/offeredReadyAtLogin"), v); }
+
 QByteArray AppSettings::windowGeometry() const { return m_settings.value(QStringLiteral("window/geometry")).toByteArray(); }
 void AppSettings::setWindowGeometry(const QByteArray &g) { m_settings.setValue(QStringLiteral("window/geometry"), g); }
 QByteArray AppSettings::splitterState() const { return m_settings.value(QStringLiteral("window/splitter")).toByteArray(); }

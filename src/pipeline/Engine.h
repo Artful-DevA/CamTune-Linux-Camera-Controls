@@ -39,6 +39,8 @@ public:
     void setEffects(const EffectParams &e);
     void setOutput(const OutputConfig &cfg);
     void setPreviewWanted(bool wanted);
+    // Apps streaming from the virtual camera (-1 = unknown, see OutputWorker::readers).
+    int virtualCameraReaders() const;
     void setPlaceholder(FramePtr frame);
     void setSuspended(bool suspended);
 

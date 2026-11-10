@@ -26,6 +26,14 @@ public:
     void close();
     bool isOpen() const { return m_fd >= 0; }
 
+    // Asks the driver to report when a reader (a call app) starts or stops
+    // streaming from the device. Needs v4l2loopback 0.12.6 or newer; returns
+    // false when the driver cannot report it.
+    bool watchReaders();
+    // Drains reader events without blocking: returns the latest reader count
+    // (0 = nobody streaming) or -1 when nothing new arrived.
+    int pollReaders();
+
     // Writes one I420 frame (converted to the device format if needed). The
     // frame must match width() x height().
     enum class WriteResult { Ok, Dropped, Disconnected, Error };

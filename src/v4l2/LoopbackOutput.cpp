@@ -3,15 +3,56 @@
 
 #include "core/Processor.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <linux/videodev2.h>
+#include <poll.h>
 #include <unistd.h>
 
 namespace cam::v4l2 {
 
+namespace {
+// From v4l2loopback.h (not installed as a userspace header by most distros).
+constexpr uint32_t kEventClientUsage = V4L2_EVENT_PRIVATE_START + 0x08E00000 + 1;
+struct ClientUsageEvent {
+    uint32_t count;
+};
+} // namespace
+
 LoopbackOutput::~LoopbackOutput() { close(); }
+
+bool LoopbackOutput::watchReaders()
+{
+    if (m_fd < 0)
+        return false;
+    v4l2_event_subscription sub{};
+    sub.type = kEventClientUsage;
+    sub.flags = V4L2_EVENT_SUB_FL_SEND_INITIAL;
+    return xioctl(m_fd, VIDIOC_SUBSCRIBE_EVENT, &sub) == 0;
+}
+
+int LoopbackOutput::pollReaders()
+{
+    if (m_fd < 0)
+        return -1;
+    int latest = -1;
+    for (;;) {
+        pollfd p{m_fd, POLLPRI, 0};
+        if (::poll(&p, 1, 0) <= 0 || !(p.revents & POLLPRI))
+            break;
+        v4l2_event ev{};
+        if (xioctl(m_fd, VIDIOC_DQEVENT, &ev) != 0)
+            break;
+        if (ev.type == kEventClientUsage) {
+            ClientUsageEvent usage;
+            std::memcpy(&usage, ev.u.data, sizeof usage);
+            latest = int(std::min<uint32_t>(usage.count, 1000));
+        }
+    }
+    return latest;
+}
 
 std::vector<DeviceInfo> LoopbackOutput::findDevices()
 {

@@ -998,6 +998,36 @@ void MainWindow::syncOutput()
     m_syncing = false;
     updateBanner();
     updateStatus();
+    if (m_ctl.outputState() == cam::OutputState::Active && !m_app.settings().offeredReadyAtLogin())
+        QTimer::singleShot(0, this, &MainWindow::offerReadyAtLogin);
+}
+
+// Call apps only list the CamTune camera if it is already running when they
+// start, so offer once to start CamTune hidden at login.
+void MainWindow::offerReadyAtLogin()
+{
+    if (m_app.settings().offeredReadyAtLogin())
+        return;
+    m_app.settings().setOfferedReadyAtLogin(true);
+    if (app::autostart::isEnabled())
+        return;
+    QMessageBox box(this);
+    box.setWindowTitle(tr("Keep the CamTune camera ready?"));
+    box.setIcon(QMessageBox::Question);
+    box.setText(tr("Zoom and other call apps only find the CamTune camera if CamTune is already running "
+                   "when they start."));
+    box.setInformativeText(tr("Start CamTune hidden in the tray when you log in? Your webcam stays off until "
+                              "a call app actually uses the CamTune camera. You can change this later in "
+                              "File → Preferences."));
+    auto *yes = box.addButton(tr("Start at Login"), QMessageBox::AcceptRole);
+    box.addButton(tr("Not Now"), QMessageBox::RejectRole);
+    box.setDefaultButton(yes);
+    box.exec();
+    if (box.clickedButton() != yes)
+        return;
+    QString err;
+    if (!app::autostart::setEnabled(true, &err))
+        QMessageBox::warning(this, tr("Start at Login"), err);
 }
 
 void MainWindow::syncCameraState()
@@ -1128,7 +1158,8 @@ void MainWindow::updateStatus()
         text = tr("Paused for system sleep");
         break;
     case cam::CameraState::Idle:
-        text = tr("Camera released — free for other apps");
+        text = m_ctl.output().enabled ? tr("Virtual camera ready — the webcam turns on when an app uses it")
+                                      : tr("Camera released — free for other apps");
         break;
     case cam::CameraState::NoCamera:
         text = tr("No camera");

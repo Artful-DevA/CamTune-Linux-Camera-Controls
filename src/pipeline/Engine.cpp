@@ -16,6 +16,7 @@ Engine::Engine(EngineCallbacks callbacks) : m_userCb(std::move(callbacks))
 
     m_capture = std::make_unique<CaptureWorker>(m_captured, m_counters, m_cb);
     m_output = std::make_unique<OutputWorker>(m_counters, m_cb);
+    m_output->setReadersChangedCallback([this] { updateCaptureActive(); });
     m_processing = std::make_unique<ProcessingWorker>(m_captured, *m_capture, *m_output, m_counters, m_cb);
     m_controls = std::make_unique<ControlWorker>(m_cb);
 }
@@ -100,12 +101,17 @@ void Engine::updateCaptureActive()
     bool active;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        active = m_previewWanted || m_outputEnabled;
+        // With the virtual camera on, the webcam is only needed while an app
+        // streams from it. When the driver cannot tell (older v4l2loopback,
+        // or the output is not open yet) keep it on, as before.
+        active = m_previewWanted || (m_outputEnabled && m_output->readers() != 0);
     }
-    // Keep the camera streaming either way (so it stays ours and starts
-    // instantly), but skip decoding when nobody consumes the frames.
+    // An inactive capture drops frames and soon releases the camera; the
+    // output keeps the virtual camera alive with a placeholder meanwhile.
     m_capture->setActive(active);
 }
+
+int Engine::virtualCameraReaders() const { return m_output->readers(); }
 
 void Engine::setPlaceholder(FramePtr frame) { m_output->setPlaceholder(std::move(frame)); }
 void Engine::setSuspended(bool suspended) { m_capture->setSuspended(suspended); }

@@ -86,6 +86,7 @@ private:
     void runVirtualCameraSetup();
     void showAutomationHelp();
     void showAbout();
+    void offerReadyAtLogin();
 
     app::Application &m_app;
     app::CameraController &m_ctl;

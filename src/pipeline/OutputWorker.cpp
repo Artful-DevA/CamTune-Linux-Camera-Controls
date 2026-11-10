@@ -94,6 +94,12 @@ void OutputWorker::renderSize(int &w, int &h) const
     h = int(v & 0xffffffffu);
 }
 
+void OutputWorker::setReaders(int n)
+{
+    if (m_readers.exchange(n) != n && m_readersChanged)
+        m_readersChanged();
+}
+
 void OutputWorker::setState(OutputState s, const std::string &msg)
 {
     if (s == m_state && msg == m_stateMsg)
@@ -131,6 +137,7 @@ void OutputWorker::run()
         if (gen != applied) {
             m_out.close();
             m_active = false;
+            setReaders(-1);
             applied = gen;
             nextRetry = 0;
             lastFrame.reset();
@@ -163,6 +170,10 @@ void OutputWorker::run()
                 if (m_out.open(path, cfg.width, cfg.height, cfg.fps, cfg.pixelFormat, err, adopted)) {
                     m_renderSize = packSize(m_out.width(), m_out.height());
                     m_active = true;
+                    // Unknown until the driver's first report (sent right away
+                    // when supported); stays unknown on older drivers.
+                    m_out.watchReaders();
+                    setReaders(-1);
                     nextDue = 0;
                     lastWrite = 0;
                     std::string msg;
@@ -182,6 +193,8 @@ void OutputWorker::run()
             m_input.waitTake(frame, 250ms);
             continue;
         }
+        if (int r = m_out.pollReaders(); r >= 0)
+            setReaders(r);
 
         const int64_t interval = int64_t(1e9 / (cfg.fps > 0 ? cfg.fps : 30));
         bool got = m_input.waitTake(frame, 100ms);
@@ -240,6 +253,7 @@ void OutputWorker::run()
                    res == v4l2::LoopbackOutput::WriteResult::Error) {
             m_out.close();
             m_active = false;
+            setReaders(-1);
             setState(OutputState::Error, "Writing to the virtual camera failed (" + v4l2::errnoString(err) +
                                              ") — reopening…");
             nextRetry = now + 1000 * kMs;
