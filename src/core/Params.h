@@ -148,10 +148,9 @@ struct EffectParams {
     std::string lookPath;               // .cube file for FunFilter::CustomLook
     std::string overlayPath;            // full-frame image drawn on top (transparency respected),
                                         // or a built-in frame style (k...Overlay)
-    // Seasonal decoration: "", "lights", "snow", "leaves", "confetti", "blossoms",
+    // Seasonal decoration: "", "lights", "snow", "leaves", "fireworks", "blossoms",
     // "halloween", or "auto" (picked by date in the app; the renderer never sees "auto").
     std::string seasonal;
-    bool seasonalText = true;           // "Happy New Year!" with confetti
     bool nameTag = false;
     std::string nameTagName, nameTagTitle;
     int badge = 0;                      // 0 none, 1 clock, 2 "LIVE" while the virtual camera is on

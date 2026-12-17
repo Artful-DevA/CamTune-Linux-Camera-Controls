@@ -347,7 +347,7 @@ std::shared_ptr<cam::RgbaImage> toRgba(const QImage &image, int maxDimension)
 QList<Item> seasonalItems()
 {
     return {{QStringLiteral("lights"), tr("Holiday Lights")},   {QStringLiteral("snow"), tr("Snowfall")},
-            {QStringLiteral("leaves"), tr("Autumn Leaves")},    {QStringLiteral("confetti"), tr("Confetti")},
+            {QStringLiteral("leaves"), tr("Autumn Leaves")},    {QStringLiteral("fireworks"), tr("Fireworks")},
             {QStringLiteral("blossoms"), tr("Blossoms")}, {QStringLiteral("halloween"), tr("Halloween")}};
 }
 
@@ -362,7 +362,7 @@ QString seasonForDate(const QDate &d)
 {
     const int m = d.month(), day = d.day();
     if ((m == 12 && day == 31) || (m == 1 && day == 1))
-        return QStringLiteral("confetti");
+        return QStringLiteral("fireworks");
     if (m == 12)
         return QStringLiteral("lights");
     if (m == 1 || m == 2)
@@ -454,30 +454,6 @@ QImage renderBadge(int kind, const QString &text, int height)
     p.setPen(QColor(0xf4, 0xf4, 0xf6));
     p.setFont(font);
     p.drawText(QRectF(x, 0, width - x, height), Qt::AlignVCenter | Qt::AlignLeft, text);
-    return img;
-}
-
-QImage renderGreeting(const QString &text, int height)
-{
-    if (text.isEmpty() || height < 8)
-        return {};
-    const QFont font = uiFont(height * 0.72, QFont::Bold);
-    const QFontMetricsF fm(font);
-    const int width = int(std::ceil(fm.horizontalAdvance(text) + height * 0.6));
-    QImage img(width, height, QImage::Format_ARGB32_Premultiplied);
-    img.fill(Qt::transparent);
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setRenderHint(QPainter::TextAntialiasing);
-    p.setFont(font);
-    const QRectF box(0, 0, width, height);
-    p.setPen(QColor(0, 0, 0, 120)); // soft shadow for contrast on any background
-    p.drawText(box.translated(height * 0.04, height * 0.05), Qt::AlignCenter, text);
-    QLinearGradient gold(0, 0, 0, height);
-    gold.setColorAt(0, QColor(0xff, 0xf1, 0xb0));
-    gold.setColorAt(1, QColor(0xf2, 0xb8, 0x30));
-    p.setPen(QPen(QBrush(gold), 1));
-    p.drawText(box, Qt::AlignCenter, text);
     return img;
 }
 

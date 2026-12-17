@@ -180,19 +180,26 @@ QIcon seasonThumbnail(const QString &id)
             p.drawPath(leaf);
             p.restore();
         }
-    } else if (id == QLatin1String("confetti")) {
-        const QColor cols[] = {QColor(255, 64, 90), QColor(255, 205, 40), QColor(64, 190, 255),
-                               QColor(100, 230, 100), QColor(205, 100, 255), Qt::white};
-        for (int i = 0; i < 30; ++i) {
-            double x, y;
-            spot(x, y);
-            p.save();
-            p.translate(x, y);
-            p.rotate(rng.bounded(360));
-            p.setBrush(cols[i % 6]);
-            p.drawRect(QRectF(-3.5, -1.6, 7, 3.2));
-            p.restore();
-        }
+    } else if (id == QLatin1String("fireworks")) {
+        // Dusk sky and two bursts at the sides.
+        p.fillRect(img.rect(), QColor(10, 15, 45, 110));
+        auto burst = [&](double cx, double cy, double r, QColor c) {
+            for (int i = 0; i < 16; ++i) {
+                const double a = i * 2 * M_PI / 16;
+                QLinearGradient g(cx, cy, cx + std::cos(a) * r, cy + std::sin(a) * r);
+                c.setAlpha(30);
+                g.setColorAt(0, c);
+                c.setAlpha(255);
+                g.setColorAt(1, c);
+                p.setPen(QPen(QBrush(g), 2.2, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(QPointF(cx + std::cos(a) * r * 0.3, cy + std::sin(a) * r * 0.3),
+                           QPointF(cx + std::cos(a) * r, cy + std::sin(a) * r));
+            }
+            p.setPen(Qt::NoPen);
+        };
+        burst(w * 0.17, h * 0.3, h * 0.2, QColor(255, 200, 90));
+        burst(w * 0.84, h * 0.22, h * 0.16, QColor(110, 210, 255));
+        burst(w * 0.76, h * 0.56, h * 0.11, QColor(255, 110, 120));
     } else if (id == QLatin1String("blossoms")) {
         for (int i = 0; i < 14; ++i) {
             double x, y;
@@ -405,11 +412,8 @@ void FunPanel::buildDecoratePage(QVBoxLayout *v)
     auto *seasonal = new Section(tr("Seasonal"));
     auto *sl = seasonal->contentLayout();
     m_seasonal = new TileGrid(3, QSize(kThumbW, kThumbH));
-    m_seasonal->setToolTip(tr("Falling decorations flow around your face; now and then one drifts past."));
+    m_seasonal->setToolTip(tr("Decorations keep clear of your face; now and then one drifts past."));
     sl->addWidget(m_seasonal);
-    m_greeting = new QCheckBox(tr("Add “Happy New Year!”"));
-    m_greetingRow = propertyRow(QString(), m_greeting);
-    sl->addWidget(m_greetingRow);
     v->addWidget(seasonal);
 
     // --- Frame -------------------------------------------------------------
@@ -468,13 +472,6 @@ void FunPanel::buildDecoratePage(QVBoxLayout *v)
     connect(m_seasonal, &TileGrid::chosen, this, [this](const QString &id) {
         cam::EffectParams e = m_controller.effects();
         e.seasonal = id.toStdString();
-        m_controller.setEffects(e);
-    });
-    connect(m_greeting, &QCheckBox::toggled, this, [this](bool on) {
-        if (m_syncing)
-            return;
-        cam::EffectParams e = m_controller.effects();
-        e.seasonalText = on;
         m_controller.setEffects(e);
     });
     auto pushTag = [this] {
@@ -589,10 +586,6 @@ void FunPanel::syncFromModel()
     if (m_seasonal) {
         m_overlays->setCurrent(QString::fromStdString(e.overlayPath));
         m_seasonal->setCurrent(QString::fromStdString(e.seasonal));
-        m_greeting->setChecked(e.seasonalText);
-        m_greetingRow->setVisible(e.seasonal == "confetti" ||
-                                  (e.seasonal == "auto" &&
-                                   app::fun::seasonForDate(QDate::currentDate()) == QLatin1String("confetti")));
         m_nameTag->setChecked(e.nameTag);
         if (m_tagName->text().toStdString() != e.nameTagName)
             m_tagName->setText(QString::fromStdString(e.nameTagName));

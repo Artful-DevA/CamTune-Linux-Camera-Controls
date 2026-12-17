@@ -54,6 +54,8 @@ private:
     void updateParticles(int w, int h);
     void drawParticles(Frame &f);
     void drawHalloween(Frame &f);
+    void updateFireworks(int w, int h);
+    void drawFireworks(Frame &f);
     void drawHud(Frame &f);
     void prepareOverlay(int w, int h);
     void prepareLookTable();
@@ -80,7 +82,7 @@ private:
     int m_lightR = 0, m_lightRc = 0;
     std::vector<float> m_lBody, m_lGlow, m_lHot, m_cBody, m_cGlow;
 
-    // Falling seasonal particles (snow, leaves, confetti, petals).
+    // Falling seasonal particles (snow, leaves, petals).
     struct Particle {
         double x = 0, y = 0, vx = 0, vy = 0, baseVx = 0;
         double size = 1, phase = 0, angle = 0, spin = 0, alpha = 1;
@@ -92,6 +94,22 @@ private:
     int m_particleW = 0, m_particleH = 0;
     uint32_t m_particleRng = 0x2545f491u;
     uint64_t m_nextPasser = 0; // frame when the next particle is sent across the face
+
+    // Fireworks: rockets climbing to their burst point, then sparks.
+    struct Spark {
+        double x = 0, y = 0, vx = 0, vy = 0;
+        double ox = 0, oy = 0; // sparks: the burst centre, for the streak
+        double burstY = 0;     // rockets: where they burst
+        double life = 1;       // 1 → 0
+        double fade = 0.02;    // life lost per frame
+        int colour = 0;
+        bool rocket = false;
+        bool passer = false;   // the occasional burst above the head
+    };
+    std::vector<Spark> m_sparks;
+    int m_fireW = 0, m_fireH = 0;
+    uint64_t m_nextShow = 0;   // frame of the next launch
+    int m_shows = 0;
 
     // Cached per-size masks for the built-in frame styles and the cobweb.
     std::string m_frameKind;

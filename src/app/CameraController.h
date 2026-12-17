@@ -96,7 +96,7 @@ private:
     // Effects as the engine needs them: "auto" season resolved, name tag and
     // badge images attached.
     cam::EffectParams engineEffects() const;
-    // Redraws the name tag / badge / greeting if their content changed.
+    // Redraws the name tag / badge if their content changed.
     bool updateHud();
     QString resolvedSeason() const;
     void updatePlaceholder();

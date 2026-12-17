@@ -154,7 +154,6 @@ QJsonObject toJson(const cam::EffectParams &e)
                        {"look", QString::fromStdString(e.lookPath)},
                        {"overlay", QString::fromStdString(e.overlayPath)},
                        {"seasonal", QString::fromStdString(e.seasonal)},
-                       {"seasonalText", e.seasonalText},
                        {"nameTag", e.nameTag},
                        {"nameTagName", QString::fromStdString(e.nameTagName)},
                        {"nameTagTitle", QString::fromStdString(e.nameTagTitle)},
@@ -184,7 +183,6 @@ cam::EffectParams effectsFromJson(const QJsonObject &o)
     e.lookPath = str(o, "look").toStdString();
     e.overlayPath = str(o, "overlay").toStdString();
     e.seasonal = str(o, "seasonal").left(32).toStdString();
-    e.seasonalText = flag(o, "seasonalText", e.seasonalText);
     e.nameTag = flag(o, "nameTag", e.nameTag);
     e.nameTagName = str(o, "nameTagName").left(80).toStdString();
     e.nameTagTitle = str(o, "nameTagTitle").left(80).toStdString();
@@ -195,6 +193,9 @@ cam::EffectParams effectsFromJson(const QJsonObject &o)
         if (e.seasonal.empty())
             e.seasonal = "lights";
     }
+    // 0.5 had New Year confetti; it is now fireworks.
+    if (e.seasonal == "confetti")
+        e.seasonal = "fireworks";
     return e;
 }
 

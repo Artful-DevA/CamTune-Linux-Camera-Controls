@@ -53,8 +53,6 @@ private:
     // Decorate page (null on the Filters page)
     TileGrid *m_overlays = nullptr;
     TileGrid *m_seasonal = nullptr;
-    QCheckBox *m_greeting = nullptr;
-    QWidget *m_greetingRow = nullptr;
     QCheckBox *m_nameTag = nullptr;
     QLineEdit *m_tagName = nullptr;
     QLineEdit *m_tagTitle = nullptr;

@@ -516,17 +516,14 @@ bool CameraController::updateHud()
     int w, h;
     renderSize(w, h);
     const cam::EffectParams &e = m_effects;
-    const QString season = resolvedSeason();
     const bool live = e.badge == 2 && m_outputState == cam::OutputState::Active;
     const QString clock = e.badge == 1 ? QTime::currentTime().toString(QStringLiteral("HH:mm")) : QString();
-    const bool greeting = season == QLatin1String("confetti") && e.seasonalText;
-    const QString sig = QStringLiteral("%1x%2|%3|%4|%5|%6|%7|%8")
+    const QString sig = QStringLiteral("%1x%2|%3|%4|%5|%6")
                             .arg(w)
                             .arg(h)
                             .arg(e.nameTag ? QString::fromStdString(e.nameTagName) : QString(),
                                  e.nameTag ? QString::fromStdString(e.nameTagTitle) : QString(), clock,
-                                 live ? QStringLiteral("live") : QString(),
-                                 greeting ? QStringLiteral("greet") : QString(), season);
+                                 live ? QStringLiteral("live") : QString());
     if (sig == m_hudSignature)
         return false;
     m_hudSignature = sig;
@@ -552,11 +549,6 @@ bool CameraController::updateHud()
         place(fun::renderBadge(1, clock, int(h * 0.05)), -1, -1);
     else if (live)
         place(fun::renderBadge(2, tr("LIVE"), int(h * 0.05)), -1, -1);
-    if (greeting) {
-        const QImage g = fun::renderGreeting(tr("Happy New Year!"), int(h * 0.09));
-        if (!g.isNull())
-            place(g, 0.5 - double(g.width()) / w / 2, 0.06);
-    }
     return true;
 }
 

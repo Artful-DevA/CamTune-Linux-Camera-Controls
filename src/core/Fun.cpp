@@ -279,8 +279,8 @@ bool FunRenderer::needsHead() const
     case FunFilter::Squish:
         return true;
     default:
-        // Falling decorations steer around the face.
-        return particleSeason();
+        // Falling decorations and fireworks keep clear of the face.
+        return particleSeason() || m_params.seasonal == "fireworks";
     }
 }
 

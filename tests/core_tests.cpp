@@ -911,7 +911,7 @@ TEST(seasonal_particles_avoid_face)
             if (dx * dx + dy * dy < 26 * 26 || (y > 85 && std::abs(x - 160) < 70))
                 mask[size_t(y) * w + x] = 255;
         }
-    for (const char *kind : {"snow", "leaves", "confetti", "blossoms"}) {
+    for (const char *kind : {"snow", "leaves", "blossoms"}) {
         EffectParams e;
         e.seasonal = kind;
         FunRenderer fun;
@@ -948,6 +948,67 @@ TEST(seasonal_particles_avoid_face)
         CHECK(faceRate < sideRate / 3); // mostly avoided...
         CHECK(faceHits > 0);            // ...but something passes by now and then
     }
+}
+
+// Fireworks: a show every several seconds, bursting at the sides; now and then
+// one bursts above the head so its sparks rain past the face.
+TEST(fireworks_are_occasional_and_avoid_face)
+{
+    const int w = 320, h = 180;
+    ThreadPool pool(2);
+    std::vector<uint8_t> mask(size_t(w) * h, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const double dx = x - 160, dy = y - 55;
+            if (dx * dx + dy * dy < 26 * 26 || (y > 85 && std::abs(x - 160) < 70))
+                mask[size_t(y) * w + x] = 255;
+        }
+    EffectParams e;
+    e.seasonal = "fireworks";
+    FunRenderer fun;
+    fun.setParams(e);
+    CHECK(fun.active() && fun.needsHead());
+    Frame f;
+    f.allocI420(w, h);
+    long faceHits = 0, sideHits = 0, faceArea = 0, sideArea = 0;
+    int quietFrames = 0, shows = 0;
+    bool inRange = true, wasQuiet = true;
+    for (int i = 0; i < 30 * 60; ++i) { // one minute
+        fillGrey(f, 60);
+        fun.apply(f, pool, mask.data());
+        long changed = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const int v = f.plane[0][size_t(y) * f.stride[0] + x];
+                inRange &= v >= 16 && v <= 235;
+                const bool hit = std::abs(v - 60) > 10;
+                changed += hit;
+                if (y < 30 || y >= 85)
+                    continue;
+                const double dx = x - 160, dy = y - 55;
+                if (dx * dx + dy * dy < 24 * 24) {
+                    faceHits += hit;
+                    if (i == 0)
+                        ++faceArea;
+                } else if (std::abs(x - 160) > 60) {
+                    sideHits += hit;
+                    if (i == 0)
+                        ++sideArea;
+                }
+            }
+        quietFrames += changed == 0;
+        if (changed > 0 && wasQuiet)
+            ++shows;
+        wasQuiet = changed == 0;
+    }
+    const double faceRate = double(faceHits) / faceArea, sideRate = double(sideHits) / sideArea;
+    std::printf("  fireworks shows %d, quiet %.0f%%, face %.3f sides %.3f per pixel\n", shows,
+                100.0 * quietFrames / (30 * 60), faceRate, sideRate);
+    CHECK(inRange);
+    CHECK(shows >= 4 && shows <= 10);        // occasional, not constant
+    CHECK(quietFrames > 30 * 60 * 0.45);     // the sky is empty much of the time
+    CHECK(faceRate < sideRate / 3);
+    CHECK(faceHits > 0);                     // one passes by now and then
 }
 
 TEST(halloween_stays_in_its_corner)

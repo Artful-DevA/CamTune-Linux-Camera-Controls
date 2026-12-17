@@ -63,7 +63,7 @@ void drawLine(Frame &f, double x0, double y0, double x1, double y1, double width
 bool FunRenderer::particleSeason() const
 {
     const std::string &k = m_params.seasonal;
-    return k == "snow" || k == "leaves" || k == "confetti" || k == "blossoms";
+    return k == "snow" || k == "leaves" || k == "blossoms";
 }
 
 bool FunRenderer::builtinFrame() const
@@ -83,6 +83,10 @@ void FunRenderer::drawSeasonal(Frame &f, ThreadPool &)
         drawHolidayLights(f);
     else if (k == "halloween")
         drawHalloween(f);
+    else if (k == "fireworks") {
+        updateFireworks(f.width, f.height);
+        drawFireworks(f);
+    }
     else if (particleSeason()) {
         updateParticles(f.width, f.height);
         drawParticles(f);
@@ -101,8 +105,6 @@ void FunRenderer::updateParticles(int w, int h)
         int count = 110;
         if (kind == "leaves")
             count = 12;
-        else if (kind == "confetti")
-            count = 75;
         else if (kind == "blossoms")
             count = 26;
         m_particles.assign(size_t(count), Particle{});
@@ -128,13 +130,6 @@ void FunRenderer::updateParticles(int w, int h)
             // Mostly from the top corners.
             const double side = frand(rng);
             p.x = side < 0.4 ? frand(rng) * w * 0.28 : side < 0.8 ? w - frand(rng) * w * 0.28 : frand(rng) * w;
-        } else if (kind == "confetti") {
-            p.size = (8 + 6 * frand(rng)) * k;
-            p.vy = (0.9 + 0.9 * frand(rng)) * k;
-            p.baseVx = (frand(rng) - 0.5) * 0.5 * k;
-            p.spin = 0.08 + 0.12 * frand(rng);
-            p.colour = int(xorshift(rng) % 6);
-            p.x = frand(rng) * w;
         } else { // blossoms drift across with the wind
             p.size = (9 + 6 * frand(rng)) * k;
             p.vy = (0.45 + 0.4 * frand(rng)) * k;
@@ -163,8 +158,6 @@ void FunRenderer::updateParticles(int w, int h)
             sway = std::sin(t * 0.7 + p.phase) * 0.35 * k;
         else if (m_particleKind == "leaves")
             sway = std::sin(t * 0.9 + p.phase) * 1.3 * k;
-        else if (m_particleKind == "confetti")
-            sway = std::sin(t * 1.6 + p.phase) * 0.5 * k;
         else
             sway = std::sin(t * 0.8 + p.phase) * 0.4 * k;
 
@@ -206,8 +199,6 @@ void FunRenderer::drawParticles(Frame &f)
     const std::string &kind = m_particleKind;
     static const double leafColours[][3] = {
         {0.92, 0.45, 0.1}, {0.8, 0.18, 0.08}, {0.95, 0.72, 0.15}, {0.55, 0.3, 0.12}};
-    static const double confettiColours[][3] = {{1, 0.25, 0.35}, {1, 0.8, 0.15},  {0.25, 0.75, 1},
-                                                {0.4, 0.9, 0.4}, {0.8, 0.4, 1},  {1, 1, 1}};
     const Yuv white = yuvOf(1, 1, 1);
     const bool face = m_head.found;
     const double frx = m_head.width * 0.62, fry = m_head.width * 0.85;
@@ -221,7 +212,7 @@ void FunRenderer::drawParticles(Frame &f)
         }
         if (alpha <= 0.01)
             continue;
-        const double r = p.size * (kind == "leaves" ? 1.0 : kind == "confetti" ? 0.9 : 1.0);
+        const double r = p.size * (1.0);
         const int x0 = int(p.x - r * 1.3 - 1), x1 = int(p.x + r * 1.3 + 1);
         const int y0 = int(p.y - r * 1.3 - 1), y1 = int(p.y + r * 1.3 + 1);
         const double ca = std::cos(p.angle), sa = std::sin(p.angle);
@@ -230,10 +221,6 @@ void FunRenderer::drawParticles(Frame &f)
         if (kind == "leaves") {
             const double *c = leafColours[p.colour % 4];
             colour = yuvOf(c[0], c[1], c[2]);
-        } else if (kind == "confetti") {
-            const double *c = confettiColours[p.colour % 6];
-            const double shade = 0.65 + 0.35 * std::fabs(std::cos(p.angle * 1.7)); // flutter
-            colour = yuvOf(c[0] * shade, c[1] * shade, c[2] * shade);
         } else if (kind == "blossoms") {
             colour = p.colour ? yuvOf(1, 0.78, 0.86) : yuvOf(0.98, 0.62, 0.78);
         }
@@ -258,15 +245,160 @@ void FunRenderer::drawParticles(Frame &f)
                         if (std::fabs(v) < std::max(0.6, r * 0.05))
                             c = &vein;
                     }
-                } else if (kind == "confetti") {
-                    const double flip = std::max(0.2, std::fabs(std::cos(p.angle * 1.7)));
-                    const double hw = r * 0.5 * flip, hh = r * 0.28;
-                    cover = std::clamp(hw - std::fabs(u) + 0.5, 0.0, 1.0) * std::clamp(hh - std::fabs(v) + 0.5, 0.0, 1.0);
                 } else { // blossom petal: a soft ellipse, deeper pink at the base
                     const double e = std::sqrt((u * u) / (r * r * 0.36) + (v * v) / (r * r * 0.16));
                     cover = std::clamp((1 - e) * r * 0.4 + 0.5, 0.0, 1.0);
                 }
                 blendPixel(f, x, y, *c, cover * alpha);
+            }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fireworks: every several seconds a rocket or two climbs at the side of the
+// picture and bursts into sparks that fall and fade. Bursts stay clear of the
+// face; about one show in four bursts above the head so it rains past you.
+// ---------------------------------------------------------------------------
+
+void FunRenderer::updateFireworks(int w, int h)
+{
+    const double k = h / 720.0;
+    uint32_t &rng = m_particleRng;
+    if (w != m_fireW || h != m_fireH) {
+        m_fireW = w;
+        m_fireH = h;
+        m_sparks.clear();
+        m_nextShow = m_frame + 30 * 2;
+        m_shows = 0;
+    }
+    const double rocketGravity = 0.32 * k, sparkGravity = 0.05 * k;
+
+    if (m_frame >= m_nextShow) {
+        const bool face = m_head.found;
+        const bool passer = face && m_shows % 4 == 3;
+        const int rockets = frand(rng) < 0.35 ? 2 : 1;
+        for (int r = 0; r < rockets; ++r) {
+            Spark s;
+            s.rocket = true;
+            s.passer = passer && r == 0;
+            s.colour = int(xorshift(rng) % 5);
+            double bx, by;
+            if (s.passer) {
+                by = m_head.top - m_head.width * 1.1;
+                if (by >= h * 0.15) { // room above the head
+                    bx = m_head.cx + (frand(rng) - 0.5) * m_head.width * 0.6;
+                } else { // just beside it, so the sparks still drift across
+                    const double side = (xorshift(rng) & 1) ? 1 : -1;
+                    const double reach = 135 * k; // roughly how far the sparks fly
+                    bx = std::clamp(m_head.cx + side * (m_head.width * 0.35 + reach * 0.75), w * 0.08, w * 0.92);
+                    by = std::max(h * 0.18, m_head.cy - m_head.width * 0.4);
+                }
+            } else {
+                // A side of the picture, away from the head.
+                for (int tries = 0;; ++tries) {
+                    const bool left = (xorshift(rng) & 1) != 0;
+                    bx = left ? w * (0.07 + 0.22 * frand(rng)) : w * (0.71 + 0.22 * frand(rng));
+                    if (!face || std::fabs(bx - m_head.cx) > m_head.width * 1.7 || tries > 6)
+                        break;
+                }
+                by = h * (0.2 + 0.16 * frand(rng));
+            }
+            s.burstY = by;
+            s.x = bx + (frand(rng) - 0.5) * w * 0.04;
+            s.y = h + 4 + (r == 1 ? h * 0.15 : 0); // the second follows a moment later
+            // Launch speed that just reaches the burst height.
+            s.vy = -std::sqrt(2 * rocketGravity * (s.y - by));
+            const double frames = -s.vy / rocketGravity;
+            s.vx = (bx - s.x) / frames;
+            m_sparks.push_back(s);
+        }
+        ++m_shows;
+        m_nextShow = m_frame + uint64_t(30 * (6 + 7 * frand(rng)));
+    }
+
+    std::vector<Spark> born;
+    for (Spark &s : m_sparks) {
+        if (s.rocket) {
+            s.x += s.vx;
+            s.y += s.vy;
+            s.vy += rocketGravity;
+            if (s.vy >= 0 || s.y <= s.burstY) {
+                s.life = 0; // burst
+                const int n = 90;
+                const double speed = (6.0 + 1.5 * frand(rng)) * k;
+                for (int i = 0; i < n; ++i) {
+                    Spark p;
+                    const double a = (i + frand(rng) * 0.6) / n * 2 * kPi;
+                    const double v = speed * (0.3 + 0.7 * std::sqrt(frand(rng)));
+                    p.x = p.ox = s.x;
+                    p.y = p.oy = s.y;
+                    p.vx = std::cos(a) * v;
+                    p.vy = std::sin(a) * v;
+                    p.fade = 1.0 / (55 + 35 * frand(rng));
+                    p.colour = frand(rng) < 0.22 ? 5 : s.colour; // a little gold glitter
+                    p.passer = s.passer;
+                    born.push_back(p);
+                }
+            }
+        } else {
+            s.x += s.vx;
+            s.y += s.vy;
+            s.vx *= 0.95;
+            s.vy = s.vy * 0.95 + sparkGravity;
+            s.life -= s.fade;
+        }
+    }
+    m_sparks.erase(std::remove_if(m_sparks.begin(), m_sparks.end(), [](const Spark &s) { return s.life <= 0; }),
+                   m_sparks.end());
+    m_sparks.insert(m_sparks.end(), born.begin(), born.end());
+}
+
+void FunRenderer::drawFireworks(Frame &f)
+{
+    const double k = f.height / 720.0;
+    static const double colours[][3] = {{1.0, 0.42, 0.45}, {0.4, 0.85, 1.0}, {0.75, 0.55, 1.0},
+                                        {0.5, 0.95, 0.6},  {1.0, 0.95, 0.85}, {1.0, 0.8, 0.35}};
+    const bool face = m_head.found;
+    const double frx = m_head.width * 0.62, fry = m_head.width * 0.85;
+    const Yuv rocketColour = yuvOf(1, 0.85, 0.6);
+    for (const Spark &s : m_sparks) {
+        if (s.rocket) {
+            // A small warm head with a short fading trail.
+            drawLine(f, s.x, s.y, s.x - s.vx * 3, s.y - s.vy * 3, 1.6 * k + 0.4, rocketColour, 0.35);
+            drawLine(f, s.x, s.y, s.x - s.vx * 0.6, s.y - s.vy * 0.6, 2.4 * k + 0.6, rocketColour, 0.8);
+            continue;
+        }
+        double alpha = std::min(1.0, s.life * 2.2);
+        if (s.life < 0.35) // twinkle out
+            alpha *= 0.55 + 0.45 * std::sin(m_frame * 1.9 + s.x * 0.37);
+        if (face && !s.passer) {
+            const double dx = (s.x - m_head.cx) / frx, dy = (s.y - m_head.cy) / fry;
+            alpha *= smoothstep(0.85, 1.25, std::sqrt(dx * dx + dy * dy));
+        }
+        if (alpha <= 0.02)
+            continue;
+        const double *c = colours[s.colour % 6];
+        // Hotter (whiter) while fresh, settling into its colour.
+        const double hot = smoothstep(0.7, 1.0, s.life) * 0.6;
+        const Yuv col = yuvOf(mix(c[0], 1.0, hot), mix(c[1], 1.0, hot), mix(c[2], 1.0, hot));
+        // A streak back towards the burst centre that shortens as it fades,
+        // brighter near the spark.
+        const double tx = s.ox - s.x, ty = s.oy - s.y;
+        const double dist = std::sqrt(tx * tx + ty * ty);
+        if (dist > 1) {
+            const double len = std::min(dist, 30 * k * s.life);
+            const double ux = tx / dist * len, uy = ty / dist * len;
+            const double lw = 1.5 * k + 0.4;
+            drawLine(f, s.x, s.y, s.x + ux * 0.4, s.y + uy * 0.4, lw, col, alpha * 0.6);
+            drawLine(f, s.x + ux * 0.4, s.y + uy * 0.4, s.x + ux, s.y + uy, lw * 0.8, col, alpha * 0.25);
+        }
+        // Soft round spark with a faint glow.
+        const double r = (1.8 + 0.8 * s.life) * k + 0.5, glow = r * 2.6;
+        for (int y = int(s.y - glow - 1); y <= int(s.y + glow + 1); ++y)
+            for (int x = int(s.x - glow - 1); x <= int(s.x + glow + 1); ++x) {
+                const double dx = x + 0.5 - s.x, dy = y + 0.5 - s.y, d = std::sqrt(dx * dx + dy * dy);
+                const double a = std::max(1 - smoothstep(r * 0.35, r, d), 0.14 * (1 - smoothstep(r, glow, d)));
+                blendPixel(f, x, y, col, alpha * a);
             }
     }
 }

@@ -77,10 +77,10 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
   Funhouse, Mirror Twin, Squish) and your own color looks from `.cube` LUT
   files. One slider sets the strength (for Pixel Art, the pixel size).
 - **Decorate page** – on top of any filter:
-  - *Seasonal* – Holiday Lights, Snowfall, Autumn Leaves, Confetti (optionally
-    with “Happy New Year!”), Blossoms, Halloween, or *Automatic* by date.
-    Falling decorations flow around your face (found by the person detection);
-    now and then one drifts past.
+  - *Seasonal* – Holiday Lights, Snowfall, Autumn Leaves, Fireworks (a show
+    every several seconds at the sides of the picture), Blossoms, Halloween, or
+    *Automatic* by date. Decorations keep clear of your face (found by the
+    person detection); now and then one drifts past.
   - *Frame* – Soft Frame, Vignette, Window Light, or your own PNG frames/logos.
   - *Name tag and badge* – your name and title in a lower-third bar, and a
     clock or a red LIVE dot (while the virtual camera is on) in the corner.
