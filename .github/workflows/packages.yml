@@ -6,7 +6,7 @@ name: Packages
 # the build or packaging run it too, leaving the packages as artifacts.
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '[0-9]*'] # v0.4.0 or 0.4.0
     branches: ['**']
     paths:
       - 'CMakeLists.txt'
@@ -115,7 +115,7 @@ jobs:
 
   release:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/')
     needs: [deb, rpm, arch, appimage]
     runs-on: ubuntu-24.04
     permissions:
@@ -125,7 +125,7 @@ jobs:
       - name: Check the tag matches the version in CMakeLists.txt
         run: |
           version=$(sed -n 's/^project(CamTune VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME but CMakeLists.txt says $version"; exit 1; }
+          test "$version" = "${GITHUB_REF_NAME#v}" || { echo "Tag $GITHUB_REF_NAME but CMakeLists.txt says $version"; exit 1; }
       - uses: actions/download-artifact@v4
         with:
           path: dist
