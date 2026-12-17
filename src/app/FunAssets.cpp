@@ -346,9 +346,9 @@ std::shared_ptr<cam::RgbaImage> toRgba(const QImage &image, int maxDimension)
 
 QList<Item> seasonalItems()
 {
-    return {{QStringLiteral("lights"), tr("Holiday Lights")},   {QStringLiteral("snow"), tr("Gentle Snowfall")},
-            {QStringLiteral("leaves"), tr("Autumn Leaves")},    {QStringLiteral("confetti"), tr("New Year Confetti")},
-            {QStringLiteral("blossoms"), tr("Spring Blossoms")}, {QStringLiteral("halloween"), tr("Halloween")}};
+    return {{QStringLiteral("lights"), tr("Holiday Lights")},   {QStringLiteral("snow"), tr("Snowfall")},
+            {QStringLiteral("leaves"), tr("Autumn Leaves")},    {QStringLiteral("confetti"), tr("Confetti")},
+            {QStringLiteral("blossoms"), tr("Blossoms")}, {QStringLiteral("halloween"), tr("Halloween")}};
 }
 
 QList<Item> builtinFrames()

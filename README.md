@@ -69,20 +69,24 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
   solid color or a picture from the gallery: seven built-in backgrounds plus
   your own images (**Add Your Own Image…** copies them into
   `~/.local/share/CamTune/backgrounds`).
-- **Filters page** – professional looks (Vivid, Warm, Cool, Matte, Cinematic,
-  Bright & Airy, Soft Glow, Vintage, Black & White, Noir, Sepia), creative
-  styles (Old Film, Comic, Sketch, Neon, Pixel Art, Halftone, Thermal, Night
-  Vision, Glitch, Negative), distortions that follow your head (Big Head, Tiny
-  Head, Swirl, Funhouse, Mirror Twin, Squish) and your own color looks from
-  `.cube` LUT files, each with a strength slider. On top of any filter:
-  - *Seasonal* – Holiday Lights, Gentle Snowfall, Autumn Leaves, New Year
-    Confetti (optionally with “Happy New Year!”), Spring Blossoms, Halloween, or
-    *Automatic* by date. Falling decorations flow around your face (found by the
-    person detection); now and then one drifts past.
+- **Filters page** – pick a category (Looks, Creative, Distortions, My Looks)
+  and a tile: professional looks (Vivid, Warm, Cool, Matte, Cinematic, Bright &
+  Airy, Soft Glow, Vintage, Black & White, Noir, Sepia), creative styles (Old
+  Film, Comic, Sketch, Neon, Pixel Art, Halftone, Thermal, Night Vision, Glitch,
+  Negative), distortions that follow your head (Big Head, Tiny Head, Swirl,
+  Funhouse, Mirror Twin, Squish) and your own color looks from `.cube` LUT
+  files. One slider sets the strength (for Pixel Art, the pixel size).
+- **Decorate page** – on top of any filter:
+  - *Seasonal* – Holiday Lights, Snowfall, Autumn Leaves, Confetti (optionally
+    with “Happy New Year!”), Blossoms, Halloween, or *Automatic* by date.
+    Falling decorations flow around your face (found by the person detection);
+    now and then one drifts past.
   - *Frame* – Soft Frame, Vignette, Window Light, or your own PNG frames/logos.
-  - *Name Tag* – your name and title in a lower-third bar.
-  - *Corner Badge* – a clock, or a red LIVE dot while the virtual camera is on. Everything is local; head tracking reuses the person detection. Your
-  overlays and looks live in `~/.local/share/CamTune/`.
+  - *Name tag and badge* – your name and title in a lower-third bar, and a
+    clock or a red LIVE dot (while the virtual camera is on) in the corner.
+
+  Everything is local; your overlays and looks live in
+  `~/.local/share/CamTune/`.
 - **Effects without AI** – blur the entire image, blur drawn regions, keep a
   drawn ellipse/rectangle sharp, a fixed mask image, or chroma key (with color
   picker). Depth-camera masking is not implemented.

@@ -206,6 +206,19 @@ void draw(QPainter &p, Name n, const QColor &c)
         path.lineTo(12, 18);
         p.drawPath(path);
         break;
+    case Name::Decorate: { // a frame with a sparkle on its corner
+        path.addRoundedRect(QRectF(3.5, 6.5, 14, 13), 2, 2);
+        p.drawPath(path);
+        QPainterPath s;
+        const double cx = 18, cy = 6, r = 4.5;
+        s.moveTo(cx, cy - r);
+        s.quadTo(cx, cy, cx + r, cy);
+        s.quadTo(cx, cy, cx, cy + r);
+        s.quadTo(cx, cy, cx - r, cy);
+        s.quadTo(cx, cy, cx, cy - r);
+        p.drawPath(s);
+        break;
+    }
     }
 }
 

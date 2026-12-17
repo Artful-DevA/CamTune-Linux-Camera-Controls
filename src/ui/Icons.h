@@ -27,6 +27,7 @@ enum class Name {
     Remove,
     Fun,
     Add,
+    Decorate,
 };
 
 // Crisp line icons drawn at any size and device pixel ratio, coloured for the

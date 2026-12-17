@@ -22,6 +22,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QRandomGenerator>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QVBoxLayout>
 
@@ -251,6 +252,25 @@ QIcon imageThumbnail(const QImage &src, bool checker)
     return QIcon(pm);
 }
 
+constexpr const char *kAddTile = "__add__";
+
+QIcon addThumbnail()
+{
+    const int w = kThumbW * 2, h = kThumbH * 2;
+    QPixmap pm(w, h);
+    pm.fill(QColor(0x22, 0x22, 0x28));
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor(0x70, 0x70, 0x7a), 2, Qt::DashLine));
+    p.drawRoundedRect(QRectF(6, 6, w - 12, h - 12), 8, 8);
+    p.setPen(QPen(QColor(0xa8, 0xa8, 0xb2), 5, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(QPointF(w / 2.0 - 16, h / 2.0), QPointF(w / 2.0 + 16, h / 2.0));
+    p.drawLine(QPointF(w / 2.0, h / 2.0 - 16), QPointF(w / 2.0, h / 2.0 + 16));
+    p.end();
+    pm.setDevicePixelRatio(2);
+    return QIcon(pm);
+}
+
 QIcon noneThumbnail()
 {
     const int w = kThumbW * 2, h = kThumbH * 2;
@@ -276,65 +296,44 @@ QImage loadThumb(const QString &path)
     return r.read();
 }
 
-QPushButton *addButton(const QString &text)
-{
-    auto *b = new QPushButton(icons::get(icons::Name::Add), text);
-    return b;
-}
-
-QWidget *buttonRow(QPushButton *button, const QString &hint = QString())
-{
-    auto *w = new QWidget;
-    auto *v = new QVBoxLayout(w);
-    v->setContentsMargins(10, 0, 10, 6);
-    v->setSpacing(4);
-    auto *h = new QHBoxLayout;
-    h->setContentsMargins(0, 0, 0, 0);
-    h->addWidget(button);
-    h->addStretch(1);
-    v->addLayout(h);
-    if (!hint.isEmpty()) {
-        auto *l = hintLabel(hint);
-        l->setWordWrap(true);
-        v->addWidget(l);
-    }
-    return w;
-}
-
-QLabel *groupLabel(const QString &text)
-{
-    auto *l = new QLabel(text);
-    l->setObjectName(QStringLiteral("PropertyLabel"));
-    l->setContentsMargins(10, 6, 10, 0);
-    return l;
-}
-
 } // namespace
 
-FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget(parent), m_controller(controller)
+FunPanel::FunPanel(app::CameraController &controller, Page page, QWidget *parent)
+    : QWidget(parent), m_controller(controller)
 {
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
+    if (page == Page::Filters)
+        buildFiltersPage(v);
+    else
+        buildDecoratePage(v);
+    v->addStretch(1);
+    connect(&m_controller, &app::CameraController::effectsChanged, this, &FunPanel::syncFromModel);
+    syncFromModel();
+}
 
-    // --- Filters ---------------------------------------------------------
+void FunPanel::buildFiltersPage(QVBoxLayout *v)
+{
     auto *filters = new Section(tr("Filter"));
     auto *fl = filters->contentLayout();
-    fl->addWidget(groupLabel(tr("Looks")));
+    // One category at a time keeps the page short.
+    m_category = new QComboBox;
+    m_category->addItem(tr("Looks"));
+    m_category->addItem(tr("Creative"));
+    m_category->addItem(tr("Distortions"));
+    m_category->addItem(tr("My Looks"));
+    m_category->setItemData(2, tr("Follow your head using the local person detection"), Qt::ToolTipRole);
+    m_category->setItemData(3, tr("Color looks you imported from .cube (LUT) files"), Qt::ToolTipRole);
+    fl->addWidget(propertyRow(tr("Category"), m_category));
+    m_grids = new QStackedWidget;
     m_looks = new TileGrid(3, QSize(kThumbW, kThumbH));
-    fl->addWidget(m_looks);
-    fl->addWidget(groupLabel(tr("Creative")));
     m_creative = new TileGrid(3, QSize(kThumbW, kThumbH));
-    fl->addWidget(m_creative);
-    fl->addWidget(groupLabel(tr("Distortions (follow your head)")));
     m_silly = new TileGrid(3, QSize(kThumbW, kThumbH));
-    fl->addWidget(m_silly);
-    fl->addWidget(groupLabel(tr("My Looks")));
     m_myLooks = new TileGrid(3, QSize(kThumbW, kThumbH));
-    fl->addWidget(m_myLooks);
-    auto *importBtn = addButton(tr("Import Look (.cube)…"));
-    fl->addWidget(buttonRow(importBtn, tr("Color looks from photo and video editors (LUT .cube files) — "
-                                         "thousands are free online.")));
+    for (TileGrid *g : {m_looks, m_creative, m_silly, m_myLooks})
+        m_grids->addWidget(g);
+    fl->addWidget(m_grids);
     m_strength = new SliderRow(tr("Strength"), 0, 1, 0.7, 0, QStringLiteral(" %"), 100);
     fl->addWidget(m_strength);
     filters->addHeaderAction(icons::get(icons::Name::Reset), tr("No filter"), [this] {
@@ -343,73 +342,16 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
         m_controller.setEffects(e);
     });
     v->addWidget(filters);
-
-    // --- Seasonal ----------------------------------------------------------
-    auto *seasonal = new Section(tr("Seasonal"));
-    auto *sl = seasonal->contentLayout();
-    m_seasonal = new TileGrid(3, QSize(kThumbW, kThumbH));
-    sl->addWidget(m_seasonal);
-    m_greeting = new QCheckBox(tr("Add “Happy New Year!”"));
-    m_greeting->setToolTip(tr("Shown at the top together with the New Year confetti"));
-    sl->addWidget(propertyRow(QString(), m_greeting));
-    {
-        auto *hint = hintLabel(tr("Falling decorations flow around your face; now and then one drifts past. "
-                                  "Automatic picks one by date (lights in December, confetti at New Year, snow "
-                                  "in winter, blossoms in spring, leaves and Halloween in autumn)."));
-        hint->setWordWrap(true);
-        hint->setContentsMargins(10, 0, 10, 8);
-        sl->addWidget(hint);
-    }
-    v->addWidget(seasonal);
-
-    // --- Frame -------------------------------------------------------------
-    auto *overlay = new Section(tr("Frame"));
-    auto *ol = overlay->contentLayout();
-    m_overlays = new TileGrid(3, QSize(kThumbW, kThumbH));
-    ol->addWidget(m_overlays);
-    auto *overlayBtn = addButton(tr("Add Your Own Frame Image…"));
-    ol->addWidget(buttonRow(overlayBtn, tr("Your own frames, borders or logos: a PNG with transparency, ideally the "
-                                          "same shape as the output (16:9).")));
-    v->addWidget(overlay);
-
-    // --- Name tag ----------------------------------------------------------
-    auto *tag = new Section(tr("Name Tag"));
-    auto *tl = tag->contentLayout();
-    m_nameTag = new QCheckBox(tr("Show my name"));
-    tl->addWidget(propertyRow(QString(), m_nameTag));
-    m_tagName = new QLineEdit;
-    m_tagName->setPlaceholderText(tr("Your name"));
-    m_tagName->setMaxLength(60);
-    tl->addWidget(propertyRow(tr("Name"), m_tagName));
-    m_tagTitle = new QLineEdit;
-    m_tagTitle->setPlaceholderText(tr("Title or company (optional)"));
-    m_tagTitle->setMaxLength(60);
-    tl->addWidget(propertyRow(tr("Title"), m_tagTitle));
-    v->addWidget(tag);
-
-    // --- Corner badge ------------------------------------------------------
-    auto *badge = new Section(tr("Corner Badge"));
-    m_badge = new QComboBox;
-    m_badge->addItem(tr("None"), 0);
-    m_badge->addItem(tr("Clock"), 1);
-    m_badge->addItem(tr("LIVE"), 2);
-    m_badge->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_badge->setMinimumContentsLength(6);
-    badge->contentLayout()->addWidget(propertyRow(tr("Show"), m_badge));
-    {
-        auto *hint = hintLabel(tr("Bottom-right corner. LIVE only shows while the virtual camera is on."));
-        hint->setWordWrap(true);
-        hint->setContentsMargins(10, 0, 10, 8);
-        badge->contentLayout()->addWidget(hint);
-    }
-    v->addWidget(badge);
-    v->addStretch(1);
-
     rebuildFilters();
-    rebuildOverlays();
-    rebuildSeasonal();
+    showCategory(0);
 
+    connect(m_category, qOverload<int>(&QComboBox::activated), this, &FunPanel::showCategory);
     auto chooseFilter = [this](TileGrid *source, const QString &id) {
+        if (id == QLatin1String(kAddTile)) {
+            syncFromModel(); // the + tile is an action, not a choice
+            importLook();
+            return;
+        }
         for (TileGrid *g : {m_looks, m_creative, m_silly, m_myLooks})
             if (g != source)
                 g->setCurrent(QString());
@@ -436,6 +378,7 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
         }
         app::fun::removeFromLibrary(app::fun::Library::Looks, path);
         rebuildFilters();
+        showCategory(m_category->currentIndex());
         syncFromModel();
     });
     connect(m_strength, &SliderRow::valueChanged, this, [this](double s) {
@@ -445,9 +388,69 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
         e.filterStrength = s;
         m_controller.setEffects(e);
     });
-    connect(importBtn, &QPushButton::clicked, this, &FunPanel::importLook);
+}
+
+void FunPanel::showCategory(int index)
+{
+    m_category->setCurrentIndex(index);
+    m_grids->setCurrentIndex(index);
+    // Size to the visible grid, not the largest one.
+    if (QWidget *w = m_grids->currentWidget())
+        m_grids->setFixedHeight(w->sizeHint().height());
+}
+
+void FunPanel::buildDecoratePage(QVBoxLayout *v)
+{
+    // --- Seasonal ----------------------------------------------------------
+    auto *seasonal = new Section(tr("Seasonal"));
+    auto *sl = seasonal->contentLayout();
+    m_seasonal = new TileGrid(3, QSize(kThumbW, kThumbH));
+    m_seasonal->setToolTip(tr("Falling decorations flow around your face; now and then one drifts past."));
+    sl->addWidget(m_seasonal);
+    m_greeting = new QCheckBox(tr("Add “Happy New Year!”"));
+    m_greetingRow = propertyRow(QString(), m_greeting);
+    sl->addWidget(m_greetingRow);
+    v->addWidget(seasonal);
+
+    // --- Frame -------------------------------------------------------------
+    auto *overlay = new Section(tr("Frame"));
+    m_overlays = new TileGrid(3, QSize(kThumbW, kThumbH));
+    overlay->contentLayout()->addWidget(m_overlays);
+    v->addWidget(overlay);
+
+    // --- Name tag and badge -------------------------------------------------
+    auto *tag = new Section(tr("Name Tag and Badge"));
+    auto *tl = tag->contentLayout();
+    m_nameTag = new QCheckBox(tr("Show my name"));
+    tl->addWidget(propertyRow(QString(), m_nameTag));
+    m_tagName = new QLineEdit;
+    m_tagName->setPlaceholderText(tr("Your name"));
+    m_tagName->setMaxLength(60);
+    tl->addWidget(propertyRow(tr("Name"), m_tagName));
+    m_tagTitle = new QLineEdit;
+    m_tagTitle->setPlaceholderText(tr("Title (optional)"));
+    m_tagTitle->setMaxLength(60);
+    tl->addWidget(propertyRow(tr("Title"), m_tagTitle));
+    m_badge = new QComboBox;
+    m_badge->addItem(tr("None"), 0);
+    m_badge->addItem(tr("Clock"), 1);
+    m_badge->addItem(tr("LIVE"), 2);
+    m_badge->setItemData(2, tr("Only while the virtual camera is on"), Qt::ToolTipRole);
+    m_badge->setToolTip(tr("Shown in the bottom-right corner"));
+    m_badge->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_badge->setMinimumContentsLength(6);
+    tl->addWidget(propertyRow(tr("Badge"), m_badge));
+    v->addWidget(tag);
+
+    rebuildOverlays();
+    rebuildSeasonal();
 
     connect(m_overlays, &TileGrid::chosen, this, [this](const QString &id) {
+        if (id == QLatin1String(kAddTile)) {
+            syncFromModel();
+            addOverlay();
+            return;
+        }
         cam::EffectParams e = m_controller.effects();
         e.overlayPath = id.toStdString();
         m_controller.setEffects(e);
@@ -462,8 +465,6 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
         rebuildOverlays();
         syncFromModel();
     });
-    connect(overlayBtn, &QPushButton::clicked, this, &FunPanel::addOverlay);
-
     connect(m_seasonal, &TileGrid::chosen, this, [this](const QString &id) {
         cam::EffectParams e = m_controller.effects();
         e.seasonal = id.toStdString();
@@ -500,9 +501,6 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
         e.badge = m_badge->itemData(idx).toInt();
         m_controller.setEffects(e);
     });
-
-    connect(&m_controller, &app::CameraController::effectsChanged, this, &FunPanel::syncFromModel);
-    syncFromModel();
 }
 
 void FunPanel::rebuildFilters()
@@ -536,6 +534,8 @@ void FunPanel::rebuildFilters()
                            ok ? filterThumbnail(FunFilter::CustomLook, lut) : noneThumbnail(), true,
                            ok ? QFileInfo(path).fileName() : QString::fromStdString(err));
     }
+    m_myLooks->addTile(QLatin1String(kAddTile), tr("Import…"), addThumbnail(), false,
+                       tr("Import a color look from a .cube (LUT) file — thousands are free online"));
 }
 
 void FunPanel::rebuildSeasonal()
@@ -563,28 +563,43 @@ void FunPanel::rebuildOverlays()
     for (const QString &path : app::fun::libraryFiles(app::fun::Library::Overlays))
         m_overlays->addTile(path, QFileInfo(path).completeBaseName(), imageThumbnail(loadThumb(path), true), true,
                             QFileInfo(path).fileName());
+    m_overlays->addTile(QLatin1String(kAddTile), tr("Your Own…"), addThumbnail(), false,
+                        tr("A PNG with transparency (frames, borders, logos), ideally 16:9"));
 }
 
 void FunPanel::syncFromModel()
 {
     m_syncing = true;
     const cam::EffectParams &e = m_controller.effects();
-    const QString current = e.filter == FunFilter::CustomLook ? lookId(QString::fromStdString(e.lookPath))
-                                                              : filterId(e.filter);
-    for (TileGrid *g : {m_looks, m_creative, m_silly, m_myLooks})
-        g->setCurrent(g->contains(current) ? current : QString());
-    m_strength->setValue(e.filterStrength);
-    m_strength->setEnabled(e.filter != FunFilter::None && e.filter != FunFilter::MirrorTwin);
-    m_overlays->setCurrent(QString::fromStdString(e.overlayPath));
-    m_seasonal->setCurrent(QString::fromStdString(e.seasonal));
-    m_greeting->setChecked(e.seasonalText);
-    m_greeting->setEnabled(e.seasonal == "confetti" || e.seasonal == "auto");
-    m_nameTag->setChecked(e.nameTag);
-    if (m_tagName->text().toStdString() != e.nameTagName)
-        m_tagName->setText(QString::fromStdString(e.nameTagName));
-    if (m_tagTitle->text().toStdString() != e.nameTagTitle)
-        m_tagTitle->setText(QString::fromStdString(e.nameTagTitle));
-    m_badge->setCurrentIndex(std::max(0, m_badge->findData(e.badge)));
+    if (m_strength) {
+        const QString current = e.filter == FunFilter::CustomLook ? lookId(QString::fromStdString(e.lookPath))
+                                                                  : filterId(e.filter);
+        TileGrid *grids[] = {m_looks, m_creative, m_silly, m_myLooks};
+        for (TileGrid *g : grids)
+            g->setCurrent(g->contains(current) ? current : QString());
+        // Show the category of a filter chosen elsewhere (a preset, say).
+        if (e.filter != FunFilter::None && !grids[m_category->currentIndex()]->contains(current))
+            for (int i = 0; i < 4; ++i)
+                if (grids[i]->contains(current))
+                    showCategory(i);
+        m_strength->setValue(e.filterStrength);
+        m_strength->setEnabled(e.filter != FunFilter::None && e.filter != FunFilter::MirrorTwin);
+        m_strength->setLabel(e.filter == FunFilter::Pixel ? tr("Pixel size") : tr("Strength"));
+    }
+    if (m_seasonal) {
+        m_overlays->setCurrent(QString::fromStdString(e.overlayPath));
+        m_seasonal->setCurrent(QString::fromStdString(e.seasonal));
+        m_greeting->setChecked(e.seasonalText);
+        m_greetingRow->setVisible(e.seasonal == "confetti" ||
+                                  (e.seasonal == "auto" &&
+                                   app::fun::seasonForDate(QDate::currentDate()) == QLatin1String("confetti")));
+        m_nameTag->setChecked(e.nameTag);
+        if (m_tagName->text().toStdString() != e.nameTagName)
+            m_tagName->setText(QString::fromStdString(e.nameTagName));
+        if (m_tagTitle->text().toStdString() != e.nameTagTitle)
+            m_tagTitle->setText(QString::fromStdString(e.nameTagTitle));
+        m_badge->setCurrentIndex(std::max(0, m_badge->findData(e.badge)));
+    }
     m_syncing = false;
 }
 
@@ -619,6 +634,7 @@ void FunPanel::importLook()
         return;
     }
     rebuildFilters();
+    showCategory(3);
     cam::EffectParams e = m_controller.effects();
     e.filter = FunFilter::CustomLook;
     e.lookPath = stored.toStdString();

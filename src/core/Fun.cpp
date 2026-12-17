@@ -461,7 +461,10 @@ void FunRenderer::applyLook(Frame &f, ThreadPool &pool)
     }
 
     case FunFilter::Pixel: {
-        const int block = std::max(2, int(std::lround(4 + s * 28))) & ~1;
+        // Pixel size: barely pixelated at 0 %, very blocky at 100 %, relative to
+        // the picture height (2..48 px at 720p) so it looks the same at any size.
+        const double scale = h / 720.0;
+        const int block = std::max(2, int(std::lround((2 + 46 * std::pow(s, 1.5)) * scale))) & ~1;
         for (int p = 0; p < 3; ++p) {
             const int pw = p == 0 ? w : cw, ph = p == 0 ? h : ch, b = p == 0 ? block : block / 2;
             uint8_t *base = f.plane[p];

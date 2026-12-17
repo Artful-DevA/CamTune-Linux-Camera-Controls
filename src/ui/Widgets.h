@@ -36,6 +36,7 @@ public:
     void setValue(double v);
     bool isDragging() const;
     void setHint(const QString &tip);
+    void setLabel(const QString &text);
 
 Q_SIGNALS:
     void valueChanged(double value);

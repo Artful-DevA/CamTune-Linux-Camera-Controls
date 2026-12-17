@@ -256,6 +256,12 @@ QLabel *hintLabel(const QString &text)
     return l;
 }
 
+void SliderRow::setLabel(const QString &text)
+{
+    m_label->setText(text);
+    m_label->setToolTip(text);
+}
+
 TileGrid::TileGrid(int columns, QSize iconSize, QWidget *parent)
     : QWidget(parent), m_columns(std::max(1, columns)), m_iconSize(iconSize)
 {

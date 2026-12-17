@@ -1018,6 +1018,43 @@ TEST(name_tag_layer)
     CHECK(f.plane[0][size_t(40) * f.stride[0] + 200] == 60);   // elsewhere untouched
 }
 
+TEST(pixel_size_follows_slider)
+{
+    const int w = 640, h = 360;
+    ThreadPool pool(2);
+    auto blocksAcross = [&](double strength) -> double {
+        Frame f;
+        f.allocI420(w, h);
+        // Random noise, so neighbouring blocks average to different values.
+        uint32_t seed = 12345;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                seed = seed * 1664525u + 1013904223u;
+                f.plane[0][size_t(y) * f.stride[0] + x] = uint8_t(16 + (seed >> 24) % 220);
+            }
+        for (int p = 1; p < 3; ++p)
+            for (int y = 0; y < h / 2; ++y)
+                std::memset(f.plane[p] + size_t(y) * f.stride[p], 128, size_t(w / 2));
+        EffectParams e;
+        e.filter = FunFilter::Pixel;
+        e.filterStrength = strength;
+        FunRenderer fun;
+        fun.setParams(e);
+        fun.apply(f, pool, nullptr);
+        // Inside a block every row is the same, so the share of rows identical
+        // to the next one grows with the block size (about 1 - 1/size).
+        int identical = 0;
+        for (int y = 0; y + 1 < h; ++y)
+            identical += std::memcmp(f.plane[0] + size_t(y) * f.stride[0], f.plane[0] + size_t(y + 1) * f.stride[0],
+                                     size_t(w)) == 0;
+        return double(identical) / (h - 1);
+    };
+    const double fine = blocksAcross(0.05), medium = blocksAcross(0.5), chunky = blocksAcross(1.0);
+    std::printf("  rows repeated: %.2f (5%%)  %.2f (50%%)  %.2f (100%%)\n", fine, medium, chunky);
+    CHECK(fine < medium && medium < chunky);
+    CHECK(fine < 0.6 && chunky > 0.9);
+}
+
 TEST(overlay_placement)
 {
     const int w = 160, h = 120;

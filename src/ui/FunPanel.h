@@ -6,6 +6,8 @@
 class QCheckBox;
 class QComboBox;
 class QLineEdit;
+class QStackedWidget;
+class QVBoxLayout;
 
 namespace app {
 class CameraController;
@@ -20,11 +22,17 @@ class TileGrid;
 class FunPanel : public QWidget {
     Q_OBJECT
 public:
-    explicit FunPanel(app::CameraController &controller, QWidget *parent = nullptr);
+    // The Filters page (picture filters) or the Decorate page (seasonal,
+    // frame, name tag and badge).
+    enum class Page { Filters, Decorate };
+    FunPanel(app::CameraController &controller, Page page, QWidget *parent = nullptr);
 
     void syncFromModel();
 
 private:
+    void buildFiltersPage(QVBoxLayout *v);
+    void buildDecoratePage(QVBoxLayout *v);
+    void showCategory(int index);
     void rebuildFilters();
     void rebuildOverlays();
     void rebuildSeasonal();
@@ -34,18 +42,23 @@ private:
     app::CameraController &m_controller;
     bool m_syncing = false;
 
-    TileGrid *m_looks;
-    TileGrid *m_creative;
-    TileGrid *m_silly;
-    TileGrid *m_myLooks;
-    SliderRow *m_strength;
-    TileGrid *m_overlays;
-    TileGrid *m_seasonal;
-    QCheckBox *m_greeting;
-    QCheckBox *m_nameTag;
-    QLineEdit *m_tagName;
-    QLineEdit *m_tagTitle;
-    QComboBox *m_badge;
+    // Filters page (null on the Decorate page)
+    QComboBox *m_category = nullptr;
+    QStackedWidget *m_grids = nullptr;
+    TileGrid *m_looks = nullptr;
+    TileGrid *m_creative = nullptr;
+    TileGrid *m_silly = nullptr;
+    TileGrid *m_myLooks = nullptr;
+    SliderRow *m_strength = nullptr;
+    // Decorate page (null on the Filters page)
+    TileGrid *m_overlays = nullptr;
+    TileGrid *m_seasonal = nullptr;
+    QCheckBox *m_greeting = nullptr;
+    QWidget *m_greetingRow = nullptr;
+    QCheckBox *m_nameTag = nullptr;
+    QLineEdit *m_tagName = nullptr;
+    QLineEdit *m_tagTitle = nullptr;
+    QComboBox *m_badge = nullptr;
 };
 
 } // namespace ui
