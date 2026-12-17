@@ -409,7 +409,8 @@ void CameraController::prepareEffectImages()
         changed = true;
     }
     const QString overlay = QString::fromStdString(m_effects.overlayPath);
-    if (overlay.isEmpty()) {
+    // Built-in overlays (the holiday lights) are drawn by the renderer itself.
+    if (overlay.isEmpty() || overlay == QLatin1String(cam::kHolidayLightsOverlay)) {
         changed |= bool(m_overlay);
         m_overlay.reset();
         m_preparedOverlay.clear();

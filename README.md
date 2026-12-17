@@ -72,9 +72,10 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
   Bright & Airy, Soft Glow, Vintage, Black & White, Noir, Sepia), creative
   styles (Old Film, Comic, Sketch, Neon, Pixel Art, Halftone, Thermal, Night
   Vision, Glitch, Negative), distortions that follow your head (Big Head, Tiny
-  Head, Swirl, Funhouse, Mirror Twin, Squish), full-frame overlays (frames,
-  logos) and your own color looks from `.cube` LUT files, each with a strength
-  slider. Everything is local; head tracking reuses the person detection. Your
+  Head, Swirl, Funhouse, Mirror Twin, Squish), overlays that combine with any
+  filter (Holiday Lights — a string of softly glowing bulbs across the top —
+  or your own frames and logos) and your own color looks from `.cube` LUT
+  files, each with a strength slider. Everything is local; head tracking reuses the person detection. Your
   overlays and looks live in `~/.local/share/CamTune/`.
 - **Effects without AI** – blur the entire image, blur drawn regions, keep a
   drawn ellipse/rectangle sharp, a fixed mask image, or chroma key (with color

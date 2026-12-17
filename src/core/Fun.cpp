@@ -326,7 +326,7 @@ bool FunRenderer::active() const
 {
     return (m_params.filter != FunFilter::None && m_params.filterStrength > 0.001 &&
             (m_params.filter != FunFilter::CustomLook || m_params.look)) ||
-           m_params.overlayImage;
+           m_params.overlayImage || holidayLights();
 }
 
 bool FunRenderer::needsHead() const
@@ -372,6 +372,8 @@ void FunRenderer::apply(Frame &f, ThreadPool &pool, const uint8_t *mask)
     }
     if (m_params.overlayImage)
         drawOverlay(f, pool);
+    if (holidayLights())
+        drawHolidayLights(f);
 }
 
 // ---------------------------------------------------------------------------
@@ -1083,6 +1085,144 @@ void FunRenderer::drawOverlay(Frame &f, ThreadPool &pool)
             }
         }
     });
+}
+
+// ---------------------------------------------------------------------------
+// Holiday lights
+// ---------------------------------------------------------------------------
+
+void FunRenderer::drawHolidayLights(Frame &f)
+{
+    const int w = f.width, h = f.height, cw = w / 2, ch = h / 2;
+    const double S = std::max(8.0, h * 0.045);   // bulb size
+    const double top = h * 0.012;                // where the wire is pinned
+    const double sag = h * 0.06;
+    const int swags = std::max(2, int(std::lround(w / (h * 0.55))));
+    const double swagW = double(w) / swags;
+    const int perSwag = 5;
+    const double t = m_frame / 30.0; // seconds at 30 fps
+    auto wireY = [&](double x) {
+        const double frac = std::fmod(std::max(0.0, x), swagW) / swagW;
+        return top + sag * std::sin(kPi * frac);
+    };
+
+    // Blends a colour into the frame at luma pixel (x, y) and the matching chroma pixel.
+    auto blendLuma = [&](int x, int y, double target, double a) {
+        if (x < 0 || y < 0 || x >= w || y >= h || a <= 0)
+            return;
+        uint8_t &p = f.plane[0][size_t(y) * f.stride[0] + x];
+        p = clampY(mix(p, target, std::min(1.0, a)));
+    };
+    auto blendChroma = [&](int x, int y, double tu, double tv, double a) {
+        if (x < 0 || y < 0 || x >= cw || y >= ch || a <= 0)
+            return;
+        uint8_t &u = f.plane[1][size_t(y) * f.stride[1] + x];
+        uint8_t &v = f.plane[2][size_t(y) * f.stride[2] + x];
+        u = clampC(mix(u, tu, std::min(1.0, a)));
+        v = clampC(mix(v, tv, std::min(1.0, a)));
+    };
+
+    // The wire: dark green, anti-aliased.
+    double wy, wu, wv;
+    rgbToYuv(0.08, 0.17, 0.09, wy, wu, wv);
+    const double thick = std::max(1.2, h * 0.0035);
+    for (int x = 0; x < w; ++x) {
+        const double y = wireY(x + 0.5);
+        for (int py = int(y - thick - 1); py <= int(y + thick + 1); ++py) {
+            const double a = std::clamp(thick - std::fabs(py + 0.5 - y) + 0.5, 0.0, 1.0) * 0.95;
+            blendLuma(x, py, wy, a);
+        }
+    }
+    for (int x = 0; x < cw; ++x) {
+        const double y = wireY(2.0 * x + 1) / 2;
+        for (int py = int(y - thick); py <= int(y + thick); ++py)
+            blendChroma(x, py, wu, wv, std::clamp(thick / 2 - std::fabs(py + 0.5 - y) + 0.5, 0.0, 1.0) * 0.9);
+    }
+
+    // Bulbs.
+    static const double colours[][3] = {{1.0, 0.16, 0.14}, {0.15, 0.85, 0.3},  {0.25, 0.45, 1.0},
+                                        {1.0, 0.82, 0.15}, {1.0, 0.32, 0.78}, {1.0, 0.55, 0.12}};
+    double capY, capU, capV;
+    rgbToYuv(0.32, 0.32, 0.3, capY, capU, capV);
+    if (m_lightS != S) {
+        const double rx = S * 0.3, ry = S * 0.46, G = S * 1.6;
+        m_lightR = int(std::ceil(G)) + 1;
+        m_lightRc = m_lightR / 2 + 1;
+        const int n = 2 * m_lightR + 1, nc = 2 * m_lightRc + 1;
+        m_lBody.assign(size_t(n) * n, 0);
+        m_lGlow.assign(size_t(n) * n, 0);
+        m_lHot.assign(size_t(n) * n, 0);
+        m_cBody.assign(size_t(nc) * nc, 0);
+        m_cGlow.assign(size_t(nc) * nc, 0);
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i) {
+                const double dx = i - m_lightR + 0.5, dy = j - m_lightR + 0.5;
+                const double e = std::sqrt((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry));
+                const size_t k = size_t(j) * n + i;
+                m_lBody[k] = float(std::clamp((1 - e) * std::min(rx, ry) + 0.5, 0.0, 1.0));
+                m_lGlow[k] = float(std::exp(-(dx * dx + dy * dy) / (G * G * 0.35)));
+                m_lHot[k] = float(std::max(0.0, 1 - e * 1.2));
+            }
+        for (int j = 0; j < nc; ++j)
+            for (int i = 0; i < nc; ++i) {
+                const double dx = 2.0 * (i - m_lightRc) + 1, dy = 2.0 * (j - m_lightRc) + 1;
+                const double e = std::sqrt((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry));
+                const size_t k = size_t(j) * nc + i;
+                m_cBody[k] = float(std::clamp((1 - e) * std::min(rx, ry) / 2 + 0.5, 0.0, 1.0));
+                m_cGlow[k] = float(std::exp(-(dx * dx + dy * dy) / (G * G * 0.35)));
+            }
+        m_lightS = S;
+    }
+    const int bulbs = swags * perSwag;
+    for (int i = 0; i < bulbs; ++i) {
+        const double x0 = (i / perSwag) * swagW + ((i % perSwag) + 0.5) / perSwag * swagW;
+        const double hang = wireY(x0);
+        const double cx = x0, cy = hang + S * 0.62;
+        const double ry = S * 0.46;
+        const double *c = colours[i % 6];
+        // A slow, gentle shimmer rather than blinking: each bulb drifts between
+        // 85 % and full brightness over 7-15 seconds, out of step with its neighbours.
+        const double speed = 0.42 + 0.11 * ((i * 7) % 5); // radians per second
+        const double intensity = 0.85 + 0.15 * (0.5 + 0.5 * std::sin(t * speed + i * 2.399));
+        double by, bu, bv, hy, hu, hv;
+        rgbToYuv(c[0] * (0.35 + 0.65 * intensity), c[1] * (0.35 + 0.65 * intensity),
+                 c[2] * (0.35 + 0.65 * intensity), by, bu, bv);
+        rgbToYuv(std::min(1.0, c[0] * 0.5 + 0.5), std::min(1.0, c[1] * 0.5 + 0.5), std::min(1.0, c[2] * 0.5 + 0.5),
+                 hy, hu, hv); // hot centre
+
+        // Centres on even pixels so one precomputed shape fits luma and chroma.
+        const int Cx = 2 * int(std::lround(cx / 2)), Cy = 2 * int(std::lround(cy / 2));
+        const int R = m_lightR, Rc = m_lightRc, n = 2 * R + 1, nc = 2 * Rc + 1;
+        const double glowTarget = std::min(235.0, by + 40);
+        for (int j = 0; j < n; ++j) {
+            const int y = Cy - R + j;
+            if (y < 0 || y >= h)
+                continue;
+            for (int i = 0; i < n; ++i) {
+                const int x = Cx - R + i;
+                if (x < 0 || x >= w)
+                    continue;
+                const size_t k = size_t(j) * n + i;
+                blendLuma(x, y, glowTarget, intensity * 0.5 * m_lGlow[k]);
+                if (m_lBody[k] > 0)
+                    blendLuma(x, y, mix(by, hy, intensity * 0.6 * m_lHot[k]), m_lBody[k]);
+            }
+        }
+        for (int j = 0; j < nc; ++j)
+            for (int i = 0; i < nc; ++i) {
+                const size_t k = size_t(j) * nc + i;
+                blendChroma(Cx / 2 - Rc + i, Cy / 2 - Rc + j, bu, bv,
+                            std::max(double(intensity * 0.45 * m_cGlow[k]), double(m_cBody[k])));
+            }
+        // Socket between the wire and the bulb.
+        const double sw = S * 0.15, sTop = hang - 1, sBottom = Cy - ry * 0.75;
+        for (int y = int(sTop); y <= int(sBottom); ++y)
+            for (int x = int(Cx - sw); x <= int(Cx + sw); ++x) {
+                blendLuma(x, y, capY, 0.95);
+                if (((x | y) & 1) == 0)
+                    blendChroma(x / 2, y / 2, capU, capV, 0.9);
+            }
+    }
 }
 
 } // namespace cam

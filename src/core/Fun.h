@@ -44,6 +44,8 @@ private:
     void applyDistortion(Frame &f, ThreadPool &pool);
     void applyCustomLook(Frame &f, ThreadPool &pool);
     void drawOverlay(Frame &f, ThreadPool &pool);
+    void drawHolidayLights(Frame &f);
+    bool holidayLights() const { return m_params.overlayPath == kHolidayLightsOverlay; }
     void prepareOverlay(int w, int h);
     void prepareLookTable();
 
@@ -62,6 +64,12 @@ private:
     const RgbaImage *m_overlaySrc = nullptr;
     int m_overlayW = 0, m_overlayH = 0;
     std::vector<uint8_t> m_overlayY, m_overlayA, m_overlayU, m_overlayV, m_overlayCA;
+
+    // Holiday-light bulb shape, computed once per bulb size: body coverage,
+    // glow falloff and hot-centre weight, at luma and chroma resolution.
+    double m_lightS = 0;
+    int m_lightR = 0, m_lightRc = 0;
+    std::vector<float> m_lBody, m_lGlow, m_lHot, m_cBody, m_cGlow;
 
     // Custom look as a YUV -> YUV grid.
     const CubeLut *m_lookSrc = nullptr;

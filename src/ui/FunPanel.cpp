@@ -93,7 +93,8 @@ QImage i420ToImage(const cam::Frame &f)
     return img;
 }
 
-QIcon filterThumbnail(FunFilter filter, const std::shared_ptr<cam::CubeLut> &look = nullptr)
+QIcon filterThumbnail(FunFilter filter, const std::shared_ptr<cam::CubeLut> &look = nullptr,
+                      const char *overlay = nullptr)
 {
     // Render at 2x for crisp tiles on high-DPI screens.
     const int w = kThumbW * 2, h = kThumbH * 2;
@@ -109,12 +110,14 @@ QIcon filterThumbnail(FunFilter filter, const std::shared_ptr<cam::CubeLut> &loo
             std::memcpy(copy->plane[p] + size_t(y) * copy->stride[p], frame->plane[p] + size_t(y) * frame->stride[p],
                         size_t(pw));
     }
-    if (filter != FunFilter::None) {
+    if (filter != FunFilter::None || overlay) {
         static cam::ThreadPool pool(1);
         cam::EffectParams e;
         e.filter = filter;
         e.filterStrength = 0.85;
         e.look = look;
+        if (overlay)
+            e.overlayPath = overlay;
         cam::FunRenderer fun;
         fun.setParams(e);
         for (int i = 0; i < 2; ++i) // animated filters settle after a frame
@@ -240,13 +243,14 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
     v->addWidget(filters);
 
     // --- Overlay -----------------------------------------------------------
-    auto *overlay = new Section(tr("Overlay"), false);
+    auto *overlay = new Section(tr("Overlay"));
     auto *ol = overlay->contentLayout();
     m_overlays = new TileGrid(3, QSize(kThumbW, kThumbH));
     ol->addWidget(m_overlays);
     auto *overlayBtn = addButton(tr("Add Overlay Image…"));
-    ol->addWidget(buttonRow(overlayBtn, tr("Drawn over the whole picture: frames, borders, logos. Use a PNG with "
-                                          "transparency, ideally the same shape as the output (16:9).")));
+    ol->addWidget(buttonRow(overlayBtn, tr("Works together with any filter. Your own overlays are drawn over the whole "
+                                          "picture (frames, borders, logos): use a PNG with transparency, ideally "
+                                          "the same shape as the output (16:9).")));
     v->addWidget(overlay);
     v->addStretch(1);
 
@@ -349,6 +353,9 @@ void FunPanel::rebuildOverlays()
 {
     m_overlays->clear();
     m_overlays->addTile(QString(), tr("None"), noneThumbnail());
+    m_overlays->addTile(QString::fromLatin1(cam::kHolidayLightsOverlay), tr("Holiday Lights"),
+                        filterThumbnail(FunFilter::None, nullptr, cam::kHolidayLightsOverlay), false,
+                        tr("A string of softly glowing lights across the top"));
     for (const QString &path : app::fun::libraryFiles(app::fun::Library::Overlays))
         m_overlays->addTile(path, QFileInfo(path).completeBaseName(), imageThumbnail(loadThumb(path), true), true,
                             QFileInfo(path).fileName());

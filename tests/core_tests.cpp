@@ -843,6 +843,51 @@ TEST(look_filters_behave)
     CHECK(paper > w * h / 10 && ink > w * h / 20);
 }
 
+TEST(holiday_lights)
+{
+    const int w = 320, h = 180;
+    ThreadPool pool(2);
+    EffectParams e;
+    e.overlayPath = kHolidayLightsOverlay;
+    FunRenderer fun;
+    fun.setParams(e);
+    CHECK(fun.active() && !fun.needsHead());
+    auto grey = [&](Frame &f) {
+        std::memset(f.plane[0], 120, size_t(f.stride[0]) * h);
+        std::memset(f.plane[1], 128, size_t(f.stride[1]) * (h / 2));
+        std::memset(f.plane[2], 128, size_t(f.stride[2]) * (h / 2));
+    };
+    Frame a;
+    a.allocI420(w, h);
+    grey(a);
+    fun.apply(a, pool, nullptr);
+    // Only the top strip changes; the rest of the picture is untouched.
+    int changedTop = 0, changedBelow = 0, colourful = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const bool changed = a.plane[0][size_t(y) * a.stride[0] + x] != 120;
+            (y < h * 0.2 ? changedTop : changedBelow) += changed;
+        }
+    for (int y = 0; y < h / 2; ++y)
+        for (int x = 0; x < w / 2; ++x)
+            colourful += std::hypot(a.plane[1][size_t(y) * a.stride[1] + x] - 128.0,
+                                    a.plane[2][size_t(y) * a.stride[2] + x] - 128.0) > 30;
+    CHECK(changedTop > w * 4);
+    CHECK(changedBelow == 0);
+    CHECK(colourful > 20);
+    // The bulbs twinkle: a later frame differs.
+    Frame b;
+    b.allocI420(w, h);
+    for (int i = 0; i < 20; ++i) {
+        grey(b);
+        fun.apply(b, pool, nullptr);
+    }
+    bool differs = false;
+    for (size_t i = 0; i < size_t(b.stride[0]) * h && !differs; ++i)
+        differs = a.plane[0][i] != b.plane[0][i];
+    CHECK(differs);
+}
+
 TEST(overlay_placement)
 {
     const int w = 160, h = 120;

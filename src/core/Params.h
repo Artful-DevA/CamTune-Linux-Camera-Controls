@@ -99,6 +99,10 @@ enum class FunFilter : int {
     Count
 };
 
+// EffectParams::overlayPath value for the built-in animated string of
+// holiday lights across the top of the picture.
+inline constexpr const char *kHolidayLightsOverlay = "builtin:holiday-lights";
+
 // Straight (not premultiplied) ARGB image, row-major.
 struct RgbaImage {
     int width = 0, height = 0;
@@ -131,7 +135,8 @@ struct EffectParams {
     FunFilter filter = FunFilter::None;
     double filterStrength = 0.7;        // 0 .. 1
     std::string lookPath;               // .cube file for FunFilter::CustomLook
-    std::string overlayPath;            // full-frame image drawn on top (transparency respected)
+    std::string overlayPath;            // full-frame image drawn on top (transparency respected),
+                                        // or kHolidayLightsOverlay
 
     // Prepared by the UI layer at the current output size (I420 / 8-bit plane).
     std::shared_ptr<const Frame> backgroundImage;
