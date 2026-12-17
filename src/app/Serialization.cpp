@@ -152,7 +152,13 @@ QJsonObject toJson(const cam::EffectParams &e)
                        {"filter", int(e.filter)},
                        {"filterStrength", e.filterStrength},
                        {"look", QString::fromStdString(e.lookPath)},
-                       {"overlay", QString::fromStdString(e.overlayPath)}};
+                       {"overlay", QString::fromStdString(e.overlayPath)},
+                       {"seasonal", QString::fromStdString(e.seasonal)},
+                       {"seasonalText", e.seasonalText},
+                       {"nameTag", e.nameTag},
+                       {"nameTagName", QString::fromStdString(e.nameTagName)},
+                       {"nameTagTitle", QString::fromStdString(e.nameTagTitle)},
+                       {"badge", e.badge}};
 }
 
 cam::EffectParams effectsFromJson(const QJsonObject &o)
@@ -177,6 +183,18 @@ cam::EffectParams effectsFromJson(const QJsonObject &o)
     e.filterStrength = num(o, "filterStrength", e.filterStrength, 0, 1);
     e.lookPath = str(o, "look").toStdString();
     e.overlayPath = str(o, "overlay").toStdString();
+    e.seasonal = str(o, "seasonal").left(32).toStdString();
+    e.seasonalText = flag(o, "seasonalText", e.seasonalText);
+    e.nameTag = flag(o, "nameTag", e.nameTag);
+    e.nameTagName = str(o, "nameTagName").left(80).toStdString();
+    e.nameTagTitle = str(o, "nameTagTitle").left(80).toStdString();
+    e.badge = int(num(o, "badge", 0, 0, 2));
+    // 0.4.0 stored the holiday lights as an overlay.
+    if (e.overlayPath == cam::kHolidayLightsOverlay) {
+        e.overlayPath.clear();
+        if (e.seasonal.empty())
+            e.seasonal = "lights";
+    }
     return e;
 }
 

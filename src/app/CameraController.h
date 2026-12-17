@@ -93,6 +93,12 @@ Q_SIGNALS:
 
 private:
     void prepareEffectImages();
+    // Effects as the engine needs them: "auto" season resolved, name tag and
+    // badge images attached.
+    cam::EffectParams engineEffects() const;
+    // Redraws the name tag / badge / greeting if their content changed.
+    bool updateHud();
+    QString resolvedSeason() const;
     void updatePlaceholder();
     void scheduleSave();
     void saveNow();
@@ -122,6 +128,9 @@ private:
     QFileSystemWatcher m_devWatcher;
     QTimer m_devRescan;
     QTimer m_saveTimer;
+    QTimer m_hudTimer;               // clock badge minutes, automatic season by date
+    std::vector<cam::PlacedImage> m_hud;
+    QString m_hudSignature;
     QString m_preparedBackground, m_preparedMask;
     int m_preparedW = 0, m_preparedH = 0;
     std::shared_ptr<const cam::Frame> m_bgFrame;

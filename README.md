@@ -27,7 +27,8 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
 - **Inspector (right):** an icon rail switches between *Picture* (light, color,
   detail) · *Framing* (transform, orientation, aspect, crop) · *Background* (blur
   or replace behind you, picture gallery, green screen…) · *Filters* (looks,
-  creative styles, distortions, overlays, custom looks) · *Camera* (capture format and the
+  creative styles, distortions, custom looks, seasonal decorations, frames, name
+  tag, corner badge) · *Camera* (capture format and the
   settings stored in the webcam) · *Output* (virtual camera resolution and frame
   rate). Every section collapses and has its own reset.
 - **Status bar:** camera state, input format/fps, virtual camera state and
@@ -72,10 +73,15 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
   Bright & Airy, Soft Glow, Vintage, Black & White, Noir, Sepia), creative
   styles (Old Film, Comic, Sketch, Neon, Pixel Art, Halftone, Thermal, Night
   Vision, Glitch, Negative), distortions that follow your head (Big Head, Tiny
-  Head, Swirl, Funhouse, Mirror Twin, Squish), overlays that combine with any
-  filter (Holiday Lights — a string of softly glowing bulbs across the top —
-  or your own frames and logos) and your own color looks from `.cube` LUT
-  files, each with a strength slider. Everything is local; head tracking reuses the person detection. Your
+  Head, Swirl, Funhouse, Mirror Twin, Squish) and your own color looks from
+  `.cube` LUT files, each with a strength slider. On top of any filter:
+  - *Seasonal* – Holiday Lights, Gentle Snowfall, Autumn Leaves, New Year
+    Confetti (optionally with “Happy New Year!”), Spring Blossoms, Halloween, or
+    *Automatic* by date. Falling decorations flow around your face (found by the
+    person detection); now and then one drifts past.
+  - *Frame* – Soft Frame, Vignette, Window Light, or your own PNG frames/logos.
+  - *Name Tag* – your name and title in a lower-third bar.
+  - *Corner Badge* – a clock, or a red LIVE dot while the virtual camera is on. Everything is local; head tracking reuses the person detection. Your
   overlays and looks live in `~/.local/share/CamTune/`.
 - **Effects without AI** – blur the entire image, blur drawn regions, keep a
   drawn ellipse/rectangle sharp, a fixed mask image, or chroma key (with color

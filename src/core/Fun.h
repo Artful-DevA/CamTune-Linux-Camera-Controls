@@ -45,7 +45,16 @@ private:
     void applyCustomLook(Frame &f, ThreadPool &pool);
     void drawOverlay(Frame &f, ThreadPool &pool);
     void drawHolidayLights(Frame &f);
-    bool holidayLights() const { return m_params.overlayPath == kHolidayLightsOverlay; }
+
+    // Decorations (Decorations.cpp)
+    bool particleSeason() const;
+    bool builtinFrame() const;
+    void drawFrameStyle(Frame &f, ThreadPool &pool);
+    void drawSeasonal(Frame &f, ThreadPool &pool);
+    void updateParticles(int w, int h);
+    void drawParticles(Frame &f);
+    void drawHalloween(Frame &f);
+    void drawHud(Frame &f);
     void prepareOverlay(int w, int h);
     void prepareLookTable();
 
@@ -70,6 +79,34 @@ private:
     double m_lightS = 0;
     int m_lightR = 0, m_lightRc = 0;
     std::vector<float> m_lBody, m_lGlow, m_lHot, m_cBody, m_cGlow;
+
+    // Falling seasonal particles (snow, leaves, confetti, petals).
+    struct Particle {
+        double x = 0, y = 0, vx = 0, vy = 0, baseVx = 0;
+        double size = 1, phase = 0, angle = 0, spin = 0, alpha = 1;
+        int colour = 0;
+        bool passer = false; // ignores the face, so a few drift across it
+    };
+    std::vector<Particle> m_particles;
+    std::string m_particleKind;
+    int m_particleW = 0, m_particleH = 0;
+    uint32_t m_particleRng = 0x2545f491u;
+    uint64_t m_nextPasser = 0; // frame when the next particle is sent across the face
+
+    // Cached per-size masks for the built-in frame styles and the cobweb.
+    std::string m_frameKind;
+    int m_frameW = 0, m_frameH = 0;
+    std::vector<float> m_frameMap, m_frameMap2;
+    int m_webW = 0, m_webH = 0;
+    std::vector<float> m_web;
+
+    // Name tag / badge images converted to premultiplied Y, U, V, A.
+    struct HudCache {
+        const RgbaImage *src = nullptr;
+        int w = 0, h = 0;
+        std::vector<uint8_t> planes[4];
+    };
+    std::vector<HudCache> m_hudCache;
 
     // Custom look as a YUV -> YUV grid.
     const CubeLut *m_lookSrc = nullptr;

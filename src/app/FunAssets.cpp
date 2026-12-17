@@ -4,6 +4,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFont>
+#include <QFontMetricsF>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QLinearGradient>
@@ -340,6 +342,143 @@ std::shared_ptr<cam::RgbaImage> toRgba(const QImage &image, int maxDimension)
         std::copy(row, row + img.width(), out->pixels.begin() + ptrdiff_t(y) * img.width());
     }
     return out;
+}
+
+QList<Item> seasonalItems()
+{
+    return {{QStringLiteral("lights"), tr("Holiday Lights")},   {QStringLiteral("snow"), tr("Gentle Snowfall")},
+            {QStringLiteral("leaves"), tr("Autumn Leaves")},    {QStringLiteral("confetti"), tr("New Year Confetti")},
+            {QStringLiteral("blossoms"), tr("Spring Blossoms")}, {QStringLiteral("halloween"), tr("Halloween")}};
+}
+
+QList<Item> builtinFrames()
+{
+    return {{QString::fromLatin1(cam::kSoftFrameOverlay), tr("Soft Frame")},
+            {QString::fromLatin1(cam::kVignetteOverlay), tr("Vignette")},
+            {QString::fromLatin1(cam::kWindowLightOverlay), tr("Window Light")}};
+}
+
+QString seasonForDate(const QDate &d)
+{
+    const int m = d.month(), day = d.day();
+    if ((m == 12 && day == 31) || (m == 1 && day == 1))
+        return QStringLiteral("confetti");
+    if (m == 12)
+        return QStringLiteral("lights");
+    if (m == 1 || m == 2)
+        return QStringLiteral("snow");
+    if (m >= 3 && m <= 5)
+        return QStringLiteral("blossoms");
+    if (m == 10 && day >= 15)
+        return QStringLiteral("halloween");
+    if (m >= 9 && m <= 11)
+        return QStringLiteral("leaves");
+    return QString(); // summer: nothing
+}
+
+namespace {
+
+QFont uiFont(double pixelSize, int weight)
+{
+    QFont f;
+    f.setPixelSize(std::max(6, int(std::lround(pixelSize))));
+    f.setWeight(QFont::Weight(weight));
+    f.setHintingPreference(QFont::PreferNoHinting);
+    return f;
+}
+
+} // namespace
+
+QImage renderNameTag(const QString &name, const QString &title, int height)
+{
+    if (name.trimmed().isEmpty() || height < 8)
+        return {};
+    const QFont nameFont = uiFont(height * (title.isEmpty() ? 0.42 : 0.36), QFont::DemiBold);
+    const QFont titleFont = uiFont(height * 0.24, QFont::Normal);
+    const QFontMetricsF nm(nameFont), tm(titleFont);
+    const double pad = height * 0.28, accent = height * 0.07;
+    const double textW = std::max(nm.horizontalAdvance(name.trimmed()),
+                                  title.isEmpty() ? 0.0 : tm.horizontalAdvance(title.trimmed()));
+    const int width = int(std::ceil(accent + pad * 2 + textW));
+    QImage img(width, height, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::TextAntialiasing);
+    const double r = height * 0.12;
+    QPainterPath bar;
+    bar.addRoundedRect(QRectF(0, 0, width, height), r, r);
+    p.fillPath(bar, QColor(16, 18, 24, 215));
+    p.setClipPath(bar);
+    p.fillRect(QRectF(0, 0, accent, height), QColor(0x3d, 0x8b, 0xff));
+    p.setClipping(false);
+    const double x = accent + pad;
+    p.setPen(QColor(0xf4, 0xf4, 0xf6));
+    p.setFont(nameFont);
+    if (title.isEmpty()) {
+        p.drawText(QRectF(x, 0, textW + 2, height), Qt::AlignVCenter | Qt::AlignLeft, name.trimmed());
+    } else {
+        const double total = nm.height() + tm.height() * 0.95;
+        const double top = (height - total) / 2;
+        p.drawText(QPointF(x, top + nm.ascent()), name.trimmed());
+        p.setFont(titleFont);
+        p.setPen(QColor(0xb8, 0xbc, 0xc8));
+        p.drawText(QPointF(x, top + nm.height() + tm.ascent() * 0.95), title.trimmed());
+    }
+    return img;
+}
+
+QImage renderBadge(int kind, const QString &text, int height)
+{
+    if (height < 6)
+        return {};
+    const QFont font = uiFont(height * 0.5, QFont::DemiBold);
+    const QFontMetricsF fm(font);
+    const double pad = height * 0.42, dot = kind == 2 ? height * 0.34 : 0, gap = kind == 2 ? height * 0.24 : 0;
+    const int width = int(std::ceil(pad * 2 + dot + gap + fm.horizontalAdvance(text)));
+    QImage img(width, height, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::TextAntialiasing);
+    QPainterPath pill;
+    pill.addRoundedRect(QRectF(0, 0, width, height), height / 2.0, height / 2.0);
+    p.fillPath(pill, QColor(16, 18, 24, 200));
+    double x = pad;
+    if (kind == 2) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0xf0, 0x3a, 0x3a));
+        p.drawEllipse(QPointF(x + dot / 2, height / 2.0), dot / 2, dot / 2);
+        x += dot + gap;
+    }
+    p.setPen(QColor(0xf4, 0xf4, 0xf6));
+    p.setFont(font);
+    p.drawText(QRectF(x, 0, width - x, height), Qt::AlignVCenter | Qt::AlignLeft, text);
+    return img;
+}
+
+QImage renderGreeting(const QString &text, int height)
+{
+    if (text.isEmpty() || height < 8)
+        return {};
+    const QFont font = uiFont(height * 0.72, QFont::Bold);
+    const QFontMetricsF fm(font);
+    const int width = int(std::ceil(fm.horizontalAdvance(text) + height * 0.6));
+    QImage img(width, height, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::TextAntialiasing);
+    p.setFont(font);
+    const QRectF box(0, 0, width, height);
+    p.setPen(QColor(0, 0, 0, 120)); // soft shadow for contrast on any background
+    p.drawText(box.translated(height * 0.04, height * 0.05), Qt::AlignCenter, text);
+    QLinearGradient gold(0, 0, 0, height);
+    gold.setColorAt(0, QColor(0xff, 0xf1, 0xb0));
+    gold.setColorAt(1, QColor(0xf2, 0xb8, 0x30));
+    p.setPen(QPen(QBrush(gold), 1));
+    p.drawText(box, Qt::AlignCenter, text);
+    return img;
 }
 
 } // namespace app::fun

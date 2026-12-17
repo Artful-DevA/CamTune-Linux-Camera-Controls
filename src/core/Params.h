@@ -99,14 +99,25 @@ enum class FunFilter : int {
     Count
 };
 
-// EffectParams::overlayPath value for the built-in animated string of
-// holiday lights across the top of the picture.
+// Overlay value used by 0.4.0 for the holiday lights (now Seasonal "lights").
 inline constexpr const char *kHolidayLightsOverlay = "builtin:holiday-lights";
+// Built-in frame styles (EffectParams::overlayPath).
+inline constexpr const char *kSoftFrameOverlay = "builtin:soft-frame";
+inline constexpr const char *kVignetteOverlay = "builtin:vignette";
+inline constexpr const char *kWindowLightOverlay = "builtin:window-light";
+
 
 // Straight (not premultiplied) ARGB image, row-major.
 struct RgbaImage {
     int width = 0, height = 0;
     std::vector<uint32_t> pixels;
+};
+
+// A small image placed on the picture (name tag, corner badge). Position and
+// width are fractions of the output; height follows the image's aspect ratio.
+struct PlacedImage {
+    std::shared_ptr<const RgbaImage> image;
+    double x = 0, y = 0, width = 0.3;
 };
 
 // A 3D color lookup table from a .cube file: size^3 RGB triplets, red fastest.
@@ -136,7 +147,14 @@ struct EffectParams {
     double filterStrength = 0.7;        // 0 .. 1
     std::string lookPath;               // .cube file for FunFilter::CustomLook
     std::string overlayPath;            // full-frame image drawn on top (transparency respected),
-                                        // or kHolidayLightsOverlay
+                                        // or a built-in frame style (k...Overlay)
+    // Seasonal decoration: "", "lights", "snow", "leaves", "confetti", "blossoms",
+    // "halloween", or "auto" (picked by date in the app; the renderer never sees "auto").
+    std::string seasonal;
+    bool seasonalText = true;           // "Happy New Year!" with confetti
+    bool nameTag = false;
+    std::string nameTagName, nameTagTitle;
+    int badge = 0;                      // 0 none, 1 clock, 2 "LIVE" while the virtual camera is on
 
     // Prepared by the UI layer at the current output size (I420 / 8-bit plane).
     std::shared_ptr<const Frame> backgroundImage;
@@ -144,6 +162,7 @@ struct EffectParams {
     int maskWidth = 0, maskHeight = 0;
     std::shared_ptr<const CubeLut> look;
     std::shared_ptr<const RgbaImage> overlayImage;
+    std::vector<PlacedImage> hud;       // name tag, badge, seasonal text (rendered by the app)
 };
 
 enum class OutputPixelFormat : int { I420 = 0, YUYV = 1 };

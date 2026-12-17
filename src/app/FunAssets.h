@@ -3,6 +3,7 @@
 
 #include "core/Params.h"
 
+#include <QDate>
 #include <QImage>
 #include <QList>
 #include <QString>
@@ -38,6 +39,17 @@ bool inLibrary(Library kind, const QString &path);
 
 // Display names for the filters.
 QString filterName(cam::FunFilter f);
+
+// Seasonal decorations and built-in frame styles, as shown in the UI.
+QList<Item> seasonalItems();      // ids as in EffectParams::seasonal
+QList<Item> builtinFrames();      // ids as in EffectParams::overlayPath
+// The decoration "Automatic" picks for a date ("" in summer).
+QString seasonForDate(const QDate &date);
+
+// Name tag, corner badge and greeting text, drawn at their final pixel size.
+QImage renderNameTag(const QString &name, const QString &title, int height);
+QImage renderBadge(int kind, const QString &text, int height); // kind: 1 clock, 2 live
+QImage renderGreeting(const QString &text, int height);
 
 // Converts a QImage to straight ARGB for the renderer, limiting its size.
 std::shared_ptr<cam::RgbaImage> toRgba(const QImage &image, int maxDimension);

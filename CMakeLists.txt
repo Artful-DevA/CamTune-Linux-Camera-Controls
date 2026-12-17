@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(CamTune VERSION 0.4.0 LANGUAGES CXX)
+project(CamTune VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,6 +43,7 @@ add_library(camcore STATIC
   src/core/Processor.cpp
   src/core/Effects.cpp
   src/core/Fun.cpp
+  src/core/Decorations.cpp
   src/core/MjpegDecoder.cpp
   src/v4l2/V4l2Util.cpp
   src/v4l2/CaptureDevice.cpp

@@ -848,7 +848,7 @@ TEST(holiday_lights)
     const int w = 320, h = 180;
     ThreadPool pool(2);
     EffectParams e;
-    e.overlayPath = kHolidayLightsOverlay;
+    e.seasonal = "lights";
     FunRenderer fun;
     fun.setParams(e);
     CHECK(fun.active() && !fun.needsHead());
@@ -886,6 +886,136 @@ TEST(holiday_lights)
     for (size_t i = 0; i < size_t(b.stride[0]) * h && !differs; ++i)
         differs = a.plane[0][i] != b.plane[0][i];
     CHECK(differs);
+}
+
+namespace {
+void fillGrey(Frame &f, uint8_t y)
+{
+    for (int r = 0; r < f.height; ++r)
+        std::memset(f.plane[0] + size_t(r) * f.stride[0], y, size_t(f.width));
+    for (int p = 1; p < 3; ++p)
+        for (int r = 0; r < f.height / 2; ++r)
+            std::memset(f.plane[p] + size_t(r) * f.stride[p], 128, size_t(f.width / 2));
+}
+} // namespace
+
+// Falling decorations flow around the face; a few still pass across it.
+TEST(seasonal_particles_avoid_face)
+{
+    const int w = 320, h = 180;
+    ThreadPool pool(2);
+    std::vector<uint8_t> mask(size_t(w) * h, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const double dx = x - 160, dy = y - 55;
+            if (dx * dx + dy * dy < 26 * 26 || (y > 85 && std::abs(x - 160) < 70))
+                mask[size_t(y) * w + x] = 255;
+        }
+    for (const char *kind : {"snow", "leaves", "confetti", "blossoms"}) {
+        EffectParams e;
+        e.seasonal = kind;
+        FunRenderer fun;
+        fun.setParams(e);
+        CHECK(fun.active() && fun.needsHead());
+        Frame f;
+        f.allocI420(w, h);
+        long faceHits = 0, sideHits = 0, faceArea = 0, sideArea = 0;
+        bool inRange = true;
+        for (int i = 0; i < 1500; ++i) {
+            fillGrey(f, 120);
+            fun.apply(f, pool, mask.data());
+            for (int y = 30; y < 85; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const int v = f.plane[0][size_t(y) * f.stride[0] + x];
+                    inRange &= v >= 16 && v <= 235;
+                    const bool hit = std::abs(v - 120) > 10;
+                    const double dx = x - 160, dy = y - 55;
+                    if (dx * dx + dy * dy < 24 * 24) {
+                        faceHits += hit;
+                        if (i == 0)
+                            ++faceArea;
+                    } else if (std::abs(x - 160) > 60) {
+                        sideHits += hit;
+                        if (i == 0)
+                            ++sideArea;
+                    }
+                }
+        }
+        const double faceRate = double(faceHits) / faceArea, sideRate = double(sideHits) / sideArea;
+        std::printf("  %-9s face %.3f  sides %.3f per pixel\n", kind, faceRate, sideRate);
+        CHECK(inRange);
+        CHECK(sideRate > 0);
+        CHECK(faceRate < sideRate / 3); // mostly avoided...
+        CHECK(faceHits > 0);            // ...but something passes by now and then
+    }
+}
+
+TEST(halloween_stays_in_its_corner)
+{
+    const int w = 320, h = 180;
+    ThreadPool pool(2);
+    EffectParams e;
+    e.seasonal = "halloween";
+    FunRenderer fun;
+    fun.setParams(e);
+    Frame f;
+    f.allocI420(w, h);
+    fillGrey(f, 120);
+    fun.apply(f, pool, nullptr);
+    int left = 0, right = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            (x < w / 3 ? left : right) += f.plane[0][size_t(y) * f.stride[0] + x] != 120;
+    CHECK(left > 100 && right == 0);
+}
+
+TEST(frame_styles)
+{
+    const int w = 320, h = 180;
+    ThreadPool pool(2);
+    auto run = [&](const char *style, Frame &f) {
+        EffectParams e;
+        e.overlayPath = style;
+        FunRenderer fun;
+        fun.setParams(e);
+        CHECK(fun.active());
+        f.allocI420(w, h);
+        fillGrey(f, 150);
+        fun.apply(f, pool, nullptr);
+    };
+    auto at = [](const Frame &f, int x, int y) { return int(f.plane[0][size_t(y) * f.stride[0] + x]); };
+    Frame soft, vig, win;
+    run(kSoftFrameOverlay, soft);
+    CHECK(at(soft, 160, 90) == 150 && at(soft, 1, 1) < 60 && at(soft, 160, 1) < 60);
+    run(kVignetteOverlay, vig);
+    CHECK(at(vig, 160, 90) == 150 && at(vig, 2, 2) < 120);
+    run(kWindowLightOverlay, win);
+    int brighterTopLeft = 0;
+    for (int y = 0; y < 60; ++y)
+        for (int x = 0; x < 100; ++x)
+            brighterTopLeft = std::max(brighterTopLeft, at(win, x, y));
+    CHECK(brighterTopLeft > 155 && at(win, w - 2, h - 2) == 150);
+}
+
+TEST(name_tag_layer)
+{
+    const int w = 320, h = 180;
+    ThreadPool pool(2);
+    auto tag = std::make_shared<RgbaImage>();
+    tag->width = 40;
+    tag->height = 10;
+    tag->pixels.assign(400, 0xffffffffu);
+    EffectParams e;
+    e.hud.push_back(PlacedImage{tag, 0.05, 0.8, 0.25});
+    FunRenderer fun;
+    fun.setParams(e);
+    CHECK(fun.active());
+    Frame f;
+    f.allocI420(w, h);
+    fillGrey(f, 60);
+    fun.apply(f, pool, nullptr);
+    CHECK(f.plane[0][size_t(150) * f.stride[0] + 40] > 230);  // inside the tag
+    CHECK(f.plane[0][size_t(40) * f.stride[0] + 200] == 60);   // elsewhere untouched
 }
 
 TEST(overlay_placement)

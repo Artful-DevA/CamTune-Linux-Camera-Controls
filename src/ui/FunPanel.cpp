@@ -8,15 +8,20 @@
 #include "app/ImageUtil.h"
 #include "core/Fun.h"
 
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDate>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QImageReader>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QStandardPaths>
 #include <QVBoxLayout>
 
@@ -94,7 +99,7 @@ QImage i420ToImage(const cam::Frame &f)
 }
 
 QIcon filterThumbnail(FunFilter filter, const std::shared_ptr<cam::CubeLut> &look = nullptr,
-                      const char *overlay = nullptr)
+                      const char *overlay = nullptr, const char *seasonal = nullptr)
 {
     // Render at 2x for crisp tiles on high-DPI screens.
     const int w = kThumbW * 2, h = kThumbH * 2;
@@ -110,7 +115,7 @@ QIcon filterThumbnail(FunFilter filter, const std::shared_ptr<cam::CubeLut> &loo
             std::memcpy(copy->plane[p] + size_t(y) * copy->stride[p], frame->plane[p] + size_t(y) * frame->stride[p],
                         size_t(pw));
     }
-    if (filter != FunFilter::None || overlay) {
+    if (filter != FunFilter::None || overlay || seasonal) {
         static cam::ThreadPool pool(1);
         cam::EffectParams e;
         e.filter = filter;
@@ -118,12 +123,109 @@ QIcon filterThumbnail(FunFilter filter, const std::shared_ptr<cam::CubeLut> &loo
         e.look = look;
         if (overlay)
             e.overlayPath = overlay;
+        if (seasonal)
+            e.seasonal = seasonal;
         cam::FunRenderer fun;
         fun.setParams(e);
         for (int i = 0; i < 2; ++i) // animated filters settle after a frame
             fun.apply(*copy, pool, nullptr);
     }
     QPixmap pm = QPixmap::fromImage(i420ToImage(*copy));
+    pm.setDevicePixelRatio(2);
+    return QIcon(pm);
+}
+
+// Illustrated tile for a seasonal decoration. The real effect is drawn to
+// scale for a full-size picture, which would be invisible in a small tile.
+QIcon seasonThumbnail(const QString &id)
+{
+    if (id == QLatin1String("lights"))
+        return filterThumbnail(FunFilter::None, nullptr, nullptr, "lights");
+    const int w = kThumbW * 2, h = kThumbH * 2;
+    QImage img = sampleScene(w, h).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    QRandomGenerator rng(11);
+    // Keep the motif off the sample face (centre top), as the real effect does.
+    auto spot = [&](double &x, double &y) {
+        do {
+            x = rng.bounded(w);
+            y = rng.bounded(h);
+        } while (std::hypot(x - w / 2.0, (y - h * 0.36) * 0.8) < h * 0.3);
+    };
+    if (id == QLatin1String("snow")) {
+        p.fillRect(img.rect(), QColor(20, 30, 60, 70));
+        for (int i = 0; i < 34; ++i) {
+            double x, y;
+            spot(x, y);
+            p.setBrush(QColor(255, 255, 255, 200 + rng.bounded(55)));
+            const double r = 1.5 + rng.bounded(25) / 10.0;
+            p.drawEllipse(QPointF(x, y), r, r);
+        }
+    } else if (id == QLatin1String("leaves")) {
+        const QColor cols[] = {QColor(235, 115, 25), QColor(205, 45, 20), QColor(242, 184, 38), QColor(140, 76, 30)};
+        for (int i = 0; i < 9; ++i) {
+            double x, y;
+            spot(x, y);
+            p.save();
+            p.translate(x, y);
+            p.rotate(rng.bounded(360));
+            p.setBrush(cols[i % 4]);
+            QPainterPath leaf;
+            leaf.moveTo(-9, 0);
+            leaf.quadTo(0, -6, 9, 0);
+            leaf.quadTo(0, 6, -9, 0);
+            p.drawPath(leaf);
+            p.restore();
+        }
+    } else if (id == QLatin1String("confetti")) {
+        const QColor cols[] = {QColor(255, 64, 90), QColor(255, 205, 40), QColor(64, 190, 255),
+                               QColor(100, 230, 100), QColor(205, 100, 255), Qt::white};
+        for (int i = 0; i < 30; ++i) {
+            double x, y;
+            spot(x, y);
+            p.save();
+            p.translate(x, y);
+            p.rotate(rng.bounded(360));
+            p.setBrush(cols[i % 6]);
+            p.drawRect(QRectF(-3.5, -1.6, 7, 3.2));
+            p.restore();
+        }
+    } else if (id == QLatin1String("blossoms")) {
+        for (int i = 0; i < 14; ++i) {
+            double x, y;
+            spot(x, y);
+            p.save();
+            p.translate(x, y);
+            p.rotate(rng.bounded(360));
+            p.setBrush(i % 2 ? QColor(255, 199, 220) : QColor(250, 158, 199));
+            p.drawEllipse(QPointF(0, 0), 5, 3);
+            p.restore();
+        }
+    } else if (id == QLatin1String("halloween")) {
+        p.setPen(QPen(QColor(225, 225, 232, 220), 1.2));
+        const double L = h * 0.55;
+        for (int i = 0; i < 6; ++i) {
+            const double a = (i + 0.15) / 5.3 * M_PI / 2;
+            p.drawLine(QPointF(0, 0), QPointF(std::cos(a) * L, std::sin(a) * L));
+        }
+        for (int ring = 1; ring <= 4; ++ring)
+            p.drawArc(QRectF(-L * ring / 4.5, -L * ring / 4.5, 2 * L * ring / 4.5, 2 * L * ring / 4.5), -90 * 16, 90 * 16);
+        p.setPen(QPen(QColor(225, 225, 232), 1));
+        p.drawLine(QPointF(L * 0.45, L * 0.35), QPointF(L * 0.45, L * 0.75));
+        p.setPen(QPen(QColor(10, 10, 12), 1.6));
+        for (int side = -1; side <= 1; side += 2)
+            for (int leg = 0; leg < 4; ++leg)
+                p.drawLine(QPointF(L * 0.45, L * 0.82),
+                           QPointF(L * 0.45 + side * 9, L * 0.82 - 6 + leg * 4));
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(10, 10, 12));
+        p.drawEllipse(QPointF(L * 0.45, L * 0.84), 5, 6);
+        p.drawEllipse(QPointF(L * 0.45, L * 0.75), 3.2, 3.2);
+    }
+    p.end();
+    QPixmap pm = QPixmap::fromImage(img);
     pm.setDevicePixelRatio(2);
     return QIcon(pm);
 }
@@ -242,20 +344,70 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
     });
     v->addWidget(filters);
 
-    // --- Overlay -----------------------------------------------------------
-    auto *overlay = new Section(tr("Overlay"));
+    // --- Seasonal ----------------------------------------------------------
+    auto *seasonal = new Section(tr("Seasonal"));
+    auto *sl = seasonal->contentLayout();
+    m_seasonal = new TileGrid(3, QSize(kThumbW, kThumbH));
+    sl->addWidget(m_seasonal);
+    m_greeting = new QCheckBox(tr("Add “Happy New Year!”"));
+    m_greeting->setToolTip(tr("Shown at the top together with the New Year confetti"));
+    sl->addWidget(propertyRow(QString(), m_greeting));
+    {
+        auto *hint = hintLabel(tr("Falling decorations flow around your face; now and then one drifts past. "
+                                  "Automatic picks one by date (lights in December, confetti at New Year, snow "
+                                  "in winter, blossoms in spring, leaves and Halloween in autumn)."));
+        hint->setWordWrap(true);
+        hint->setContentsMargins(10, 0, 10, 8);
+        sl->addWidget(hint);
+    }
+    v->addWidget(seasonal);
+
+    // --- Frame -------------------------------------------------------------
+    auto *overlay = new Section(tr("Frame"));
     auto *ol = overlay->contentLayout();
     m_overlays = new TileGrid(3, QSize(kThumbW, kThumbH));
     ol->addWidget(m_overlays);
-    auto *overlayBtn = addButton(tr("Add Overlay Image…"));
-    ol->addWidget(buttonRow(overlayBtn, tr("Works together with any filter. Your own overlays are drawn over the whole "
-                                          "picture (frames, borders, logos): use a PNG with transparency, ideally "
-                                          "the same shape as the output (16:9).")));
+    auto *overlayBtn = addButton(tr("Add Your Own Frame Image…"));
+    ol->addWidget(buttonRow(overlayBtn, tr("Your own frames, borders or logos: a PNG with transparency, ideally the "
+                                          "same shape as the output (16:9).")));
     v->addWidget(overlay);
+
+    // --- Name tag ----------------------------------------------------------
+    auto *tag = new Section(tr("Name Tag"));
+    auto *tl = tag->contentLayout();
+    m_nameTag = new QCheckBox(tr("Show my name"));
+    tl->addWidget(propertyRow(QString(), m_nameTag));
+    m_tagName = new QLineEdit;
+    m_tagName->setPlaceholderText(tr("Your name"));
+    m_tagName->setMaxLength(60);
+    tl->addWidget(propertyRow(tr("Name"), m_tagName));
+    m_tagTitle = new QLineEdit;
+    m_tagTitle->setPlaceholderText(tr("Title or company (optional)"));
+    m_tagTitle->setMaxLength(60);
+    tl->addWidget(propertyRow(tr("Title"), m_tagTitle));
+    v->addWidget(tag);
+
+    // --- Corner badge ------------------------------------------------------
+    auto *badge = new Section(tr("Corner Badge"));
+    m_badge = new QComboBox;
+    m_badge->addItem(tr("None"), 0);
+    m_badge->addItem(tr("Clock"), 1);
+    m_badge->addItem(tr("LIVE"), 2);
+    m_badge->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_badge->setMinimumContentsLength(6);
+    badge->contentLayout()->addWidget(propertyRow(tr("Show"), m_badge));
+    {
+        auto *hint = hintLabel(tr("Bottom-right corner. LIVE only shows while the virtual camera is on."));
+        hint->setWordWrap(true);
+        hint->setContentsMargins(10, 0, 10, 8);
+        badge->contentLayout()->addWidget(hint);
+    }
+    v->addWidget(badge);
     v->addStretch(1);
 
     rebuildFilters();
     rebuildOverlays();
+    rebuildSeasonal();
 
     auto chooseFilter = [this](TileGrid *source, const QString &id) {
         for (TileGrid *g : {m_looks, m_creative, m_silly, m_myLooks})
@@ -312,6 +464,43 @@ FunPanel::FunPanel(app::CameraController &controller, QWidget *parent) : QWidget
     });
     connect(overlayBtn, &QPushButton::clicked, this, &FunPanel::addOverlay);
 
+    connect(m_seasonal, &TileGrid::chosen, this, [this](const QString &id) {
+        cam::EffectParams e = m_controller.effects();
+        e.seasonal = id.toStdString();
+        m_controller.setEffects(e);
+    });
+    connect(m_greeting, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_syncing)
+            return;
+        cam::EffectParams e = m_controller.effects();
+        e.seasonalText = on;
+        m_controller.setEffects(e);
+    });
+    auto pushTag = [this] {
+        if (m_syncing)
+            return;
+        cam::EffectParams e = m_controller.effects();
+        e.nameTag = m_nameTag->isChecked();
+        e.nameTagName = m_tagName->text().toStdString();
+        e.nameTagTitle = m_tagTitle->text().toStdString();
+        m_controller.setEffects(e);
+    };
+    connect(m_nameTag, &QCheckBox::toggled, this, pushTag);
+    connect(m_tagName, &QLineEdit::textEdited, this, [this, pushTag] {
+        // Typing a name turns the tag on.
+        if (!m_nameTag->isChecked() && !m_tagName->text().trimmed().isEmpty()) {
+            QSignalBlocker b(m_nameTag);
+            m_nameTag->setChecked(true);
+        }
+        pushTag();
+    });
+    connect(m_tagTitle, &QLineEdit::textEdited, this, pushTag);
+    connect(m_badge, qOverload<int>(&QComboBox::activated), this, [this](int idx) {
+        cam::EffectParams e = m_controller.effects();
+        e.badge = m_badge->itemData(idx).toInt();
+        m_controller.setEffects(e);
+    });
+
     connect(&m_controller, &app::CameraController::effectsChanged, this, &FunPanel::syncFromModel);
     syncFromModel();
 }
@@ -349,13 +538,28 @@ void FunPanel::rebuildFilters()
     }
 }
 
+void FunPanel::rebuildSeasonal()
+{
+    m_seasonal->clear();
+    m_seasonal->addTile(QString(), tr("None"), noneThumbnail());
+    const QString today = app::fun::seasonForDate(QDate::currentDate());
+    QString todayName = tr("nothing in summer");
+    for (const auto &item : app::fun::seasonalItems())
+        if (item.id == today)
+            todayName = item.name;
+    m_seasonal->addTile(QStringLiteral("auto"), tr("Automatic"),
+                        today.isEmpty() ? noneThumbnail() : seasonThumbnail(today), false,
+                        tr("Picks a decoration by date — today: %1").arg(todayName));
+    for (const auto &item : app::fun::seasonalItems())
+        m_seasonal->addTile(item.id, item.name, seasonThumbnail(item.id));
+}
+
 void FunPanel::rebuildOverlays()
 {
     m_overlays->clear();
     m_overlays->addTile(QString(), tr("None"), noneThumbnail());
-    m_overlays->addTile(QString::fromLatin1(cam::kHolidayLightsOverlay), tr("Holiday Lights"),
-                        filterThumbnail(FunFilter::None, nullptr, cam::kHolidayLightsOverlay), false,
-                        tr("A string of softly glowing lights across the top"));
+    for (const auto &item : app::fun::builtinFrames())
+        m_overlays->addTile(item.id, item.name, filterThumbnail(FunFilter::None, nullptr, item.id.toLatin1().constData()));
     for (const QString &path : app::fun::libraryFiles(app::fun::Library::Overlays))
         m_overlays->addTile(path, QFileInfo(path).completeBaseName(), imageThumbnail(loadThumb(path), true), true,
                             QFileInfo(path).fileName());
@@ -372,6 +576,15 @@ void FunPanel::syncFromModel()
     m_strength->setValue(e.filterStrength);
     m_strength->setEnabled(e.filter != FunFilter::None && e.filter != FunFilter::MirrorTwin);
     m_overlays->setCurrent(QString::fromStdString(e.overlayPath));
+    m_seasonal->setCurrent(QString::fromStdString(e.seasonal));
+    m_greeting->setChecked(e.seasonalText);
+    m_greeting->setEnabled(e.seasonal == "confetti" || e.seasonal == "auto");
+    m_nameTag->setChecked(e.nameTag);
+    if (m_tagName->text().toStdString() != e.nameTagName)
+        m_tagName->setText(QString::fromStdString(e.nameTagName));
+    if (m_tagTitle->text().toStdString() != e.nameTagTitle)
+        m_tagTitle->setText(QString::fromStdString(e.nameTagTitle));
+    m_badge->setCurrentIndex(std::max(0, m_badge->findData(e.badge)));
     m_syncing = false;
 }
 

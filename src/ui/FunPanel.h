@@ -3,6 +3,10 @@
 
 #include <QWidget>
 
+class QCheckBox;
+class QComboBox;
+class QLineEdit;
+
 namespace app {
 class CameraController;
 }
@@ -23,6 +27,7 @@ public:
 private:
     void rebuildFilters();
     void rebuildOverlays();
+    void rebuildSeasonal();
     void importLook();
     void addOverlay();
 
@@ -35,6 +40,12 @@ private:
     TileGrid *m_myLooks;
     SliderRow *m_strength;
     TileGrid *m_overlays;
+    TileGrid *m_seasonal;
+    QCheckBox *m_greeting;
+    QCheckBox *m_nameTag;
+    QLineEdit *m_tagName;
+    QLineEdit *m_tagTitle;
+    QComboBox *m_badge;
 };
 
 } // namespace ui
