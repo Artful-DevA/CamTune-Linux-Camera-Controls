@@ -18,6 +18,7 @@
 #include "v4l2/V4l2Defs.h"
 #include <turbojpeg.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>

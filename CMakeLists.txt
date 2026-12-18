@@ -99,7 +99,7 @@ if(WIN32)
   set_target_properties(camtune-vcam PROPERTIES PREFIX "" OUTPUT_NAME camtune-vcam)
   target_include_directories(camtune-vcam PRIVATE ${SOFTCAM_DIR} ${SOFTCAM_DIR}/baseclasses)
   target_compile_definitions(camtune-vcam PRIVATE UNICODE _UNICODE)
-  target_compile_options(camtune-vcam PRIVATE -Wno-attributes -O2)
+  target_compile_options(camtune-vcam PRIVATE -O2 -Wno-attributes -Wno-write-strings -Wno-conversion-null)
   target_link_options(camtune-vcam PRIVATE -static -static-libgcc -static-libstdc++)
   target_link_libraries(camtune-vcam PRIVATE
     strmiids ole32 oleaut32 uuid winmm gdi32 user32 advapi32)
