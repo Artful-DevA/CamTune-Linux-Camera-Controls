@@ -126,7 +126,10 @@ if(CAMTUNE_BUILD_GUI)
     set(CAMTUNE_PLATFORM_SOURCES
       src/app/win/WinRemoteControl.cpp
       src/app/win/WinSystemIntegration.cpp
-      src/app/win/WinGlobalShortcuts.cpp)
+      src/app/win/WinGlobalShortcuts.cpp
+      # Listed so AUTOMOC finds them (their .cpp files have other names).
+      src/app/SystemIntegration.h
+      src/app/GlobalShortcuts.h)
     set(CAMTUNE_ICO ${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/camtune.ico)
     configure_file(packaging/windows/camtune.rc.in ${CMAKE_CURRENT_BINARY_DIR}/camtune.rc @ONLY)
     list(APPEND CAMTUNE_PLATFORM_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/camtune.rc)
