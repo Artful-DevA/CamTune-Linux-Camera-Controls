@@ -95,16 +95,19 @@ private:
     uint32_t m_particleRng = 0x2545f491u;
     uint64_t m_nextPasser = 0; // frame when the next particle is sent across the face
 
-    // Fireworks: rockets climbing to their burst point, then sparks.
+    // Fireworks: rockets climbing to their burst point, then flat cartoon
+    // bursts of rounded rays and dots.
     struct Spark {
         double x = 0, y = 0, vx = 0, vy = 0;
-        double ox = 0, oy = 0; // sparks: the burst centre, for the streak
         double burstY = 0;     // rockets: where they burst
-        double life = 1;       // 1 → 0
-        double fade = 0.02;    // life lost per frame
-        int colour = 0;
+        double age = 0;        // bursts: frames since the burst
+        double radius = 0;     // bursts: how far the rays reach
+        double angle = 0;      // bursts: rotation of the ray pattern
+        int rays = 12;
+        int colour = 0, colour2 = 0;
         bool rocket = false;
-        bool passer = false;   // the occasional burst above the head
+        bool done = false;
+        bool passer = false;   // the occasional burst near the head
     };
     std::vector<Spark> m_sparks;
     int m_fireW = 0, m_fireH = 0;

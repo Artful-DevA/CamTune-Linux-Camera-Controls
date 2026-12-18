@@ -77,7 +77,7 @@ select. It is not a recorder or streaming tool and does not try to replace OBS.
   Funhouse, Mirror Twin, Squish) and your own color looks from `.cube` LUT
   files. One slider sets the strength (for Pixel Art, the pixel size).
 - **Decorate page** – on top of any filter:
-  - *Seasonal* – Holiday Lights, Snowfall, Autumn Leaves, Fireworks (a show
+  - *Seasonal* – Holiday Lights, Snowfall, Autumn Leaves, Fireworks (flat cartoon bursts
     every several seconds at the sides of the picture), Blossoms, Halloween, or
     *Automatic* by date. Decorations keep clear of your face (found by the
     person detection); now and then one drifts past.

@@ -256,9 +256,12 @@ void FunRenderer::drawParticles(Frame &f)
 
 // ---------------------------------------------------------------------------
 // Fireworks: every several seconds a rocket or two climbs at the side of the
-// picture and bursts into sparks that fall and fade. Bursts stay clear of the
-// face; about one show in four bursts above the head so it rains past you.
+// picture and bursts into flat cartoon rays and dots. Bursts stay clear of the
+// face; about one show in four bursts near the head so it passes by you.
 // ---------------------------------------------------------------------------
+
+constexpr double kBurstReach = 125; // burst radius at 720p
+constexpr double kBurstFrames = 54; // about 1.8 s
 
 void FunRenderer::updateFireworks(int w, int h)
 {
@@ -271,7 +274,7 @@ void FunRenderer::updateFireworks(int w, int h)
         m_nextShow = m_frame + 30 * 2;
         m_shows = 0;
     }
-    const double rocketGravity = 0.32 * k, sparkGravity = 0.05 * k;
+    const double rocketGravity = 0.32 * k;
 
     if (m_frame >= m_nextShow) {
         const bool face = m_head.found;
@@ -289,7 +292,7 @@ void FunRenderer::updateFireworks(int w, int h)
                     bx = m_head.cx + (frand(rng) - 0.5) * m_head.width * 0.6;
                 } else { // just beside it, so the sparks still drift across
                     const double side = (xorshift(rng) & 1) ? 1 : -1;
-                    const double reach = 135 * k; // roughly how far the sparks fly
+                    const double reach = kBurstReach * k;
                     bx = std::clamp(m_head.cx + side * (m_head.width * 0.35 + reach * 0.75), w * 0.08, w * 0.92);
                     by = std::max(h * 0.18, m_head.cy - m_head.width * 0.4);
                 }
@@ -323,32 +326,25 @@ void FunRenderer::updateFireworks(int w, int h)
             s.y += s.vy;
             s.vy += rocketGravity;
             if (s.vy >= 0 || s.y <= s.burstY) {
-                s.life = 0; // burst
-                const int n = 90;
-                const double speed = (6.0 + 1.5 * frand(rng)) * k;
-                for (int i = 0; i < n; ++i) {
-                    Spark p;
-                    const double a = (i + frand(rng) * 0.6) / n * 2 * kPi;
-                    const double v = speed * (0.3 + 0.7 * std::sqrt(frand(rng)));
-                    p.x = p.ox = s.x;
-                    p.y = p.oy = s.y;
-                    p.vx = std::cos(a) * v;
-                    p.vy = std::sin(a) * v;
-                    p.fade = 1.0 / (55 + 35 * frand(rng));
-                    p.colour = frand(rng) < 0.22 ? 5 : s.colour; // a little gold glitter
-                    p.passer = s.passer;
-                    born.push_back(p);
-                }
+                s.done = true;
+                Spark b;
+                b.x = s.x;
+                b.y = s.y;
+                b.radius = kBurstReach * k * (0.8 + 0.25 * frand(rng));
+                b.angle = frand(rng) * 2 * kPi;
+                b.rays = 10 + int(xorshift(rng) % 5);
+                b.colour = s.colour;
+                b.colour2 = (s.colour + 1 + int(xorshift(rng) % 4)) % 6;
+                b.passer = s.passer;
+                born.push_back(b);
             }
         } else {
-            s.x += s.vx;
-            s.y += s.vy;
-            s.vx *= 0.95;
-            s.vy = s.vy * 0.95 + sparkGravity;
-            s.life -= s.fade;
+            s.age += 1;
+            s.y += 0.012 * k * s.age; // the whole burst sinks a little as it goes
+            s.done = s.age >= kBurstFrames;
         }
     }
-    m_sparks.erase(std::remove_if(m_sparks.begin(), m_sparks.end(), [](const Spark &s) { return s.life <= 0; }),
+    m_sparks.erase(std::remove_if(m_sparks.begin(), m_sparks.end(), [](const Spark &s) { return s.done; }),
                    m_sparks.end());
     m_sparks.insert(m_sparks.end(), born.begin(), born.end());
 }
@@ -356,50 +352,76 @@ void FunRenderer::updateFireworks(int w, int h)
 void FunRenderer::drawFireworks(Frame &f)
 {
     const double k = f.height / 720.0;
-    static const double colours[][3] = {{1.0, 0.42, 0.45}, {0.4, 0.85, 1.0}, {0.75, 0.55, 1.0},
-                                        {0.5, 0.95, 0.6},  {1.0, 0.95, 0.85}, {1.0, 0.8, 0.35}};
+    // Flat, slightly muted colours: matte paper rather than glowing light.
+    static const double colours[][3] = {{0.91, 0.45, 0.38}, {0.93, 0.74, 0.33}, {0.36, 0.66, 0.68},
+                                        {0.45, 0.58, 0.80}, {0.68, 0.56, 0.80}, {0.96, 0.92, 0.84}};
     const bool face = m_head.found;
     const double frx = m_head.width * 0.62, fry = m_head.width * 0.85;
-    const Yuv rocketColour = yuvOf(1, 0.85, 0.6);
+    // Fades whatever would land on the face, except for the passer burst.
+    auto faceFade = [&](const Spark &s, double x, double y) {
+        if (!face || s.passer)
+            return 1.0;
+        const double dx = (x - m_head.cx) / frx, dy = (y - m_head.cy) / fry;
+        return smoothstep(0.85, 1.25, std::sqrt(dx * dx + dy * dy));
+    };
+    auto dot = [&](double cx, double cy, double r, const Yuv &c, double a) {
+        for (int y = int(cy - r - 1); y <= int(cy + r + 1); ++y)
+            for (int x = int(cx - r - 1); x <= int(cx + r + 1); ++x) {
+                const double dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+                blendPixel(f, x, y, c, a * std::clamp(r - std::sqrt(dx * dx + dy * dy) + 0.5, 0.0, 1.0));
+            }
+    };
+    auto colourOf = [&](int i) {
+        const double *c = colours[i % 6];
+        return yuvOf(c[0], c[1], c[2]);
+    };
+    const Yuv cream = colourOf(5);
+
     for (const Spark &s : m_sparks) {
         if (s.rocket) {
-            // A small warm head with a short fading trail.
-            drawLine(f, s.x, s.y, s.x - s.vx * 3, s.y - s.vy * 3, 1.6 * k + 0.4, rocketColour, 0.35);
-            drawLine(f, s.x, s.y, s.x - s.vx * 0.6, s.y - s.vy * 0.6, 2.4 * k + 0.6, rocketColour, 0.8);
-            continue;
-        }
-        double alpha = std::min(1.0, s.life * 2.2);
-        if (s.life < 0.35) // twinkle out
-            alpha *= 0.55 + 0.45 * std::sin(m_frame * 1.9 + s.x * 0.37);
-        if (face && !s.passer) {
-            const double dx = (s.x - m_head.cx) / frx, dy = (s.y - m_head.cy) / fry;
-            alpha *= smoothstep(0.85, 1.25, std::sqrt(dx * dx + dy * dy));
-        }
-        if (alpha <= 0.02)
-            continue;
-        const double *c = colours[s.colour % 6];
-        // Hotter (whiter) while fresh, settling into its colour.
-        const double hot = smoothstep(0.7, 1.0, s.life) * 0.6;
-        const Yuv col = yuvOf(mix(c[0], 1.0, hot), mix(c[1], 1.0, hot), mix(c[2], 1.0, hot));
-        // A streak back towards the burst centre that shortens as it fades,
-        // brighter near the spark.
-        const double tx = s.ox - s.x, ty = s.oy - s.y;
-        const double dist = std::sqrt(tx * tx + ty * ty);
-        if (dist > 1) {
-            const double len = std::min(dist, 30 * k * s.life);
-            const double ux = tx / dist * len, uy = ty / dist * len;
-            const double lw = 1.5 * k + 0.4;
-            drawLine(f, s.x, s.y, s.x + ux * 0.4, s.y + uy * 0.4, lw, col, alpha * 0.6);
-            drawLine(f, s.x + ux * 0.4, s.y + uy * 0.4, s.x + ux, s.y + uy, lw * 0.8, col, alpha * 0.25);
-        }
-        // Soft round spark with a faint glow.
-        const double r = (1.8 + 0.8 * s.life) * k + 0.5, glow = r * 2.6;
-        for (int y = int(s.y - glow - 1); y <= int(s.y + glow + 1); ++y)
-            for (int x = int(s.x - glow - 1); x <= int(s.x + glow + 1); ++x) {
-                const double dx = x + 0.5 - s.x, dy = y + 0.5 - s.y, d = std::sqrt(dx * dx + dy * dy);
-                const double a = std::max(1 - smoothstep(r * 0.35, r, d), 0.14 * (1 - smoothstep(r, glow, d)));
-                blendPixel(f, x, y, col, alpha * a);
+            // A little rounded rocket with three "whoosh" dashes behind it.
+            const double sp = std::sqrt(s.vx * s.vx + s.vy * s.vy);
+            if (sp < 0.01)
+                continue;
+            const double ux = s.vx / sp, uy = s.vy / sp;
+            const double a = faceFade(s, s.x, s.y);
+            drawLine(f, s.x, s.y, s.x - ux * 9 * k, s.y - uy * 9 * k, 6 * k + 0.6, colourOf(s.colour), a);
+            for (int d = 0; d < 3; ++d) {
+                const double d0 = (16 + d * 13) * k, d1 = d0 + 7 * k;
+                drawLine(f, s.x - ux * d0, s.y - uy * d0, s.x - ux * d1, s.y - uy * d1, (3.2 - d * 0.7) * k + 0.5,
+                         cream, a * 0.9);
             }
+            continue;
+        }
+        const double p = s.age / kBurstFrames; // 0 → 1
+        // Rays shoot out (ease-out), then their inner end catches up, so each
+        // ray shrinks away towards its tip: no fading glow, just shapes.
+        const double outer = s.radius * (1 - std::pow(1 - std::min(1.0, p / 0.45), 3));
+        const double inner = s.radius * 0.22 + (outer - s.radius * 0.22) * smoothstep(0.2, 0.95, p);
+        const double width = (7.5 - 3.5 * p) * k + 0.6;
+        const Yuv c1 = colourOf(s.colour), c2 = colourOf(s.colour2);
+        for (int i = 0; i < s.rays; ++i) {
+            const double a = s.angle + i * 2 * kPi / s.rays;
+            const double ca = std::cos(a), sa = std::sin(a);
+            const Yuv &c = (i & 1) ? c2 : c1;
+            const double ex = s.x + ca * outer, ey = s.y + sa * outer;
+            const double fade = faceFade(s, ex, ey);
+            if (outer - inner > width * 0.3)
+                drawLine(f, s.x + ca * inner, s.y + sa * inner, ex, ey, width, c, fade);
+            // A dot just past every other ray tip, and small ones between rays.
+            if (p > 0.15 && p < 0.92) {
+                const double shrink = 1 - smoothstep(0.6, 0.92, p);
+                if ((i & 1) == 0)
+                    dot(s.x + ca * (outer + 12 * k), s.y + sa * (outer + 12 * k), 4.5 * k * shrink + 0.3, c2,
+                        fade);
+                const double b = a + kPi / s.rays, r2 = outer * 0.62;
+                dot(s.x + std::cos(b) * r2, s.y + std::sin(b) * r2, 3 * k * shrink + 0.3, cream,
+                    faceFade(s, s.x + std::cos(b) * r2, s.y + std::sin(b) * r2));
+            }
+        }
+        // A quick flat "pop" in the centre as it bursts.
+        if (p < 0.2)
+            dot(s.x, s.y, s.radius * 0.18 * std::sin(p / 0.2 * kPi), cream, faceFade(s, s.x, s.y));
     }
 }
 

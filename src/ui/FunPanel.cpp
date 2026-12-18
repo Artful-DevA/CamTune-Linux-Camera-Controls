@@ -181,25 +181,24 @@ QIcon seasonThumbnail(const QString &id)
             p.restore();
         }
     } else if (id == QLatin1String("fireworks")) {
-        // Dusk sky and two bursts at the sides.
+        // Dusk sky and flat cartoon bursts at the sides.
         p.fillRect(img.rect(), QColor(10, 15, 45, 110));
-        auto burst = [&](double cx, double cy, double r, QColor c) {
-            for (int i = 0; i < 16; ++i) {
-                const double a = i * 2 * M_PI / 16;
-                QLinearGradient g(cx, cy, cx + std::cos(a) * r, cy + std::sin(a) * r);
-                c.setAlpha(30);
-                g.setColorAt(0, c);
-                c.setAlpha(255);
-                g.setColorAt(1, c);
-                p.setPen(QPen(QBrush(g), 2.2, Qt::SolidLine, Qt::RoundCap));
-                p.drawLine(QPointF(cx + std::cos(a) * r * 0.3, cy + std::sin(a) * r * 0.3),
-                           QPointF(cx + std::cos(a) * r, cy + std::sin(a) * r));
+        auto burst = [&](double cx, double cy, double r, QColor c1, QColor c2) {
+            const int rays = 12;
+            for (int i = 0; i < rays; ++i) {
+                const double a = i * 2 * M_PI / rays, ca = std::cos(a), sa = std::sin(a);
+                p.setPen(QPen(i & 1 ? c2 : c1, 3.2, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(QPointF(cx + ca * r * 0.35, cy + sa * r * 0.35), QPointF(cx + ca * r, cy + sa * r));
             }
             p.setPen(Qt::NoPen);
+            p.setBrush(QColor(245, 235, 214));
+            for (int i = 0; i < rays; ++i) {
+                const double a = (i + 0.5) * 2 * M_PI / rays;
+                p.drawEllipse(QPointF(cx + std::cos(a) * r * 0.62, cy + std::sin(a) * r * 0.62), 1.6, 1.6);
+            }
         };
-        burst(w * 0.17, h * 0.3, h * 0.2, QColor(255, 200, 90));
-        burst(w * 0.84, h * 0.22, h * 0.16, QColor(110, 210, 255));
-        burst(w * 0.76, h * 0.56, h * 0.11, QColor(255, 110, 120));
+        burst(w * 0.17, h * 0.3, h * 0.2, QColor(232, 115, 97), QColor(237, 189, 84));
+        burst(w * 0.83, h * 0.26, h * 0.17, QColor(92, 168, 173), QColor(173, 143, 204));
     } else if (id == QLatin1String("blossoms")) {
         for (int i = 0; i < 14; ++i) {
             double x, y;
