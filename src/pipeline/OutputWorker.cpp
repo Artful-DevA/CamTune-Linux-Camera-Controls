@@ -2,11 +2,10 @@
 #include "OutputWorker.h"
 
 #include "core/Clock.h"
+#include "core/Platform.h"
 
 #include <chrono>
 #include <cstring>
-#include <pthread.h>
-#include <sys/stat.h>
 
 namespace cam {
 
@@ -41,7 +40,7 @@ void OutputWorker::start()
         return;
     m_stop = false;
     m_thread = std::thread([this] { run(); });
-    pthread_setname_np(m_thread.native_handle(), "cam-output");
+    setThreadName(m_thread, "cam-output");
 }
 
 void OutputWorker::stop()
@@ -155,14 +154,11 @@ void OutputWorker::run()
             // A chosen device that no longer exists (module unloaded, kernel
             // update, different number after a reboot) falls back to any
             // loopback device rather than failing.
-            struct stat st {};
             std::string path = cfg.devicePath;
-            if (path.empty() || ::stat(path.c_str(), &st) != 0)
+            if (!v4l2::LoopbackOutput::deviceExists(path))
                 path = autoDevicePath();
             if (path.empty()) {
-                setState(OutputState::NoDevice,
-                         "The virtual camera is not available: the v4l2loopback kernel module is not loaded. "
-                         "Use Tools → Set Up Virtual Camera… to load it.");
+                setState(OutputState::NoDevice, v4l2::LoopbackOutput::unavailableMessage());
                 nextRetry = now + 2000 * kMs;
             } else {
                 std::string err;

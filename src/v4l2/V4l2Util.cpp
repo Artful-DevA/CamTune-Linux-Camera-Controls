@@ -9,7 +9,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
-#include <linux/videodev2.h>
+#include "V4l2Defs.h"
 #include <sys/ioctl.h>
 #include <tuple>
 #include <unistd.h>
@@ -31,34 +31,6 @@ std::string errnoString(int err)
     // GNU strerror_r returns a char*.
     const char *s = strerror_r(err, buf, sizeof buf);
     return s ? std::string(s) : std::string("error ") + std::to_string(err);
-}
-
-std::string fourccToString(uint32_t f)
-{
-    std::string s;
-    for (int i = 0; i < 4; ++i) {
-        char c = char((f >> (8 * i)) & 0xff);
-        s.push_back(c >= 32 && c < 127 ? c : '?');
-    }
-    return s;
-}
-
-PixelFormat fromFourcc(uint32_t f)
-{
-    switch (f) {
-    case V4L2_PIX_FMT_MJPEG:
-    case V4L2_PIX_FMT_JPEG:
-        return PixelFormat::MJPEG;
-    case V4L2_PIX_FMT_YUYV: return PixelFormat::YUYV;
-    case V4L2_PIX_FMT_YVYU: return PixelFormat::YVYU;
-    case V4L2_PIX_FMT_UYVY: return PixelFormat::UYVY;
-    case V4L2_PIX_FMT_NV12: return PixelFormat::NV12;
-    case V4L2_PIX_FMT_NV21: return PixelFormat::NV21;
-    case V4L2_PIX_FMT_YUV420: return PixelFormat::I420;
-    case V4L2_PIX_FMT_YVU420: return PixelFormat::YV12;
-    case V4L2_PIX_FMT_GREY: return PixelFormat::Grey;
-    default: return PixelFormat::Invalid;
-    }
 }
 
 static std::string cstr(const __u8 *s, size_t n)
@@ -106,6 +78,15 @@ static std::vector<std::pair<std::string, std::string>> byIdLinks()
     closedir(d);
     std::sort(links.begin(), links.end());
     return links;
+}
+
+bool resolveStablePath(const std::string &stable, std::string &path)
+{
+    char resolved[PATH_MAX];
+    if (!realpath(stable.c_str(), resolved))
+        return false;
+    path = resolved;
+    return true;
 }
 
 std::vector<DeviceInfo> enumerateDevices()
@@ -227,43 +208,6 @@ std::vector<CameraMode> enumerateModes(int fd)
         }
     }
     return modes;
-}
-
-bool chooseMode(const std::vector<CameraMode> &modes, int tw, int th, int tfps, CameraMode &best,
-                CameraMode::Rate &bestRate)
-{
-    if (modes.empty())
-        return false;
-    tw = std::max(tw, 16);
-    th = std::max(th, 16);
-    const double aspect = double(tw) / th;
-    bool found = false;
-    // Lexicographic score; larger is better.
-    std::tuple<int, int, double, int, double> bestScore;
-    for (const auto &m : modes) {
-        // Usable area once cropped to the output aspect (fill mode).
-        double usableW = std::min<double>(m.width, m.height * aspect);
-        double usableH = std::min<double>(m.height, m.width / aspect);
-        bool covers = usableW + 0.5 >= tw && usableH + 0.5 >= th;
-        double pixels = double(m.width) * m.height;
-        bool raw = fromFourcc(m.fourcc) != PixelFormat::MJPEG;
-        for (const auto &r : m.rates) {
-            double fps = r.fps();
-            bool fpsOk = fps + 0.5 >= tfps;
-            // Size preference: smallest covering size, else the largest.
-            double sizeScore = covers ? -pixels : pixels;
-            // Rate preference: closest to the target from above, else the highest.
-            double rateScore = fpsOk ? -fps : fps;
-            auto score = std::make_tuple(int(fpsOk), int(covers), sizeScore, int(raw), rateScore);
-            if (!found || score > bestScore) {
-                found = true;
-                bestScore = score;
-                best = m;
-                bestRate = r;
-            }
-        }
-    }
-    return found;
 }
 
 } // namespace cam::v4l2

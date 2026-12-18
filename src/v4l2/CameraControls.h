@@ -27,6 +27,11 @@ struct ControlInfo {
     uint32_t autoControl = 0;
 };
 
+// Opens a device for control access; returns a handle (< 0 on failure). On
+// Linux the handle is a file descriptor.
+int openControls(const std::string &path);
+void closeControls(int handle);
+
 // Enumerates all supported, well-formed controls. Malformed controls reported
 // by buggy firmware are skipped rather than trusted.
 std::vector<ControlInfo> enumerateControls(int fd);

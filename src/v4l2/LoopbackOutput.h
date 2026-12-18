@@ -15,8 +15,11 @@ class LoopbackOutput {
 public:
     ~LoopbackOutput();
 
-    // Lists v4l2loopback devices.
+    // Lists v4l2loopback devices (the CamTune Camera filter on Windows).
     static std::vector<DeviceInfo> findDevices();
+    static bool deviceExists(const std::string &path);
+    // Shown when no virtual camera device is available.
+    static std::string unavailableMessage();
 
     // Opens and configures the device. If another application is already
     // consuming the device in a different format, the existing format is

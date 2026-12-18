@@ -3,6 +3,7 @@
 
 #include "V4l2Util.h"
 #include "core/Frame.h"
+#include "core/WakeSignal.h"
 
 #include <memory>
 #include <mutex>
@@ -11,12 +12,14 @@
 
 namespace cam::v4l2 {
 
-// Memory-mapped V4L2 streaming capture.
+// Camera capture.
 //
-// Dequeued buffers are handed out zero-copy as Frames. When the last reference
-// to such a Frame is dropped its buffer index is put on a return list, and the
-// capture thread re-queues it on its next iteration; only the capture thread
-// ever issues ioctls on the device fd.
+// Linux: memory-mapped V4L2 streaming. Dequeued buffers are handed out
+// zero-copy as Frames. When the last reference to such a Frame is dropped its
+// buffer index is put on a return list, and the capture thread re-queues it on
+// its next iteration; only the capture thread ever issues ioctls on the fd.
+//
+// Windows: a Media Foundation source reader (see src/win/WinCaptureDevice.cpp).
 class CaptureDevice {
 public:
     enum class Status { Ok, NoFrame, Disconnected, Error };
@@ -27,8 +30,7 @@ public:
     CaptureDevice &operator=(const CaptureDevice &) = delete;
 
     bool open(const std::string &path, std::string &error);
-    bool isOpen() const { return m_fd >= 0; }
-    int fd() const { return m_fd; }
+    bool isOpen() const;
     const std::string &path() const { return m_path; }
 
     std::vector<CameraMode> modes() const;
@@ -39,6 +41,11 @@ public:
     bool start(int bufferCount, std::string &error, int &errnoOut);
     void stop();
     void close();
+
+    // Sleeps until a frame is ready, `wake` is signalled or timeoutMs passes.
+    // Returns a combination of kFrameReady and kWoken (0 on timeout).
+    enum { kFrameReady = 1, kWoken = 2 };
+    int wait(WakeSignal &wake, int timeoutMs);
 
     // Dequeues every ready buffer and returns only the newest one; older ones go
     // straight back to the driver. This keeps latency at one frame no matter how
@@ -53,16 +60,20 @@ public:
     double fps() const { return m_fps; }
 
 private:
+#ifdef _WIN32
+    struct Impl;
+    std::shared_ptr<Impl> m_impl;
+#else
     struct BufferSet;
-
     int m_fd = -1;
+    std::shared_ptr<BufferSet> m_buffers;
+#endif
     std::string m_path;
     uint32_t m_fourcc = 0;
     int m_width = 0, m_height = 0, m_bytesPerLine = 0;
     size_t m_sizeImage = 0;
     double m_fps = 0;
     bool m_streaming = false;
-    std::shared_ptr<BufferSet> m_buffers;
     uint64_t m_sequence = 0;
 };
 

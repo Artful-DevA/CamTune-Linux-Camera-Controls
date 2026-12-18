@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "LoopbackOutput.h"
 
+#include <sys/stat.h>
+
 #include "core/Processor.h"
 
 #include <algorithm>
@@ -12,6 +14,18 @@
 #include <unistd.h>
 
 namespace cam::v4l2 {
+
+bool LoopbackOutput::deviceExists(const std::string &path)
+{
+    struct stat st {};
+    return !path.empty() && ::stat(path.c_str(), &st) == 0;
+}
+
+std::string LoopbackOutput::unavailableMessage()
+{
+    return "The virtual camera is not available: the v4l2loopback kernel module is not loaded. "
+           "Use Tools → Set Up Virtual Camera… to load it.";
+}
 
 namespace {
 // From v4l2loopback.h (not installed as a userspace header by most distros).

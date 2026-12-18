@@ -2,9 +2,9 @@
 
 A lightweight, native Linux webcam control panel and virtual camera for video
 calls — a focused replacement for GUVCView/Webcamoid. Packages for Ubuntu, Linux
-Mint, Debian, Fedora and Arch, plus an AppImage, are on the
-[Releases page](https://github.com/Artful-DevA/CamTune/releases)
-(see [Installing](#installing)).
+Mint, Debian, Fedora and Arch, plus an AppImage and a **Windows installer**, are
+on the [Releases page](https://github.com/Artful-DevA/CamTune/releases)
+(see [Installing](#installing) and [Windows](#windows)).
 
 ```
 Launch → webcam appears → adjust framing and color → enable virtual camera
@@ -182,6 +182,37 @@ install it from the folder you saved it to:
 Mint 21 uses the Ubuntu 22.04 package and Mint 22 the 24.04 one. Arch users can
 also build with [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) (`makepkg -si`).
 Then run **Tools → Set Up Virtual Camera…** once.
+
+### Windows
+
+Windows 10 and 11 (64-bit): download `CamTune-*-Windows-Setup.exe` from the
+Releases page and run it. It installs CamTune and the **CamTune Camera**
+virtual camera (this needs administrator rights once). A portable
+`CamTune-*-Windows-Portable.zip` is also available; it installs the virtual
+camera from **Tools → Set Up Virtual Camera…**.
+
+On Windows:
+
+- The webcam is opened through Media Foundation; its controls (exposure,
+  focus, white balance, zoom, …) come from the camera's DirectShow properties.
+- The virtual camera is a DirectShow camera. Zoom, Teams, Discord, Skype, OBS
+  and browsers (Chrome, Edge, Firefox for Google Meet) list it. Apps that only
+  use the newer Windows camera system, such as the built-in Camera app, do not.
+  When CamTune is not sending, the camera shows a picture asking you to open
+  CamTune instead of failing.
+- Command-line control works the same (`camtune.exe --preset 2`), over a
+  per-user named pipe instead of D-Bus. Global shortcuts (Ctrl+Alt+1…9,
+  Ctrl+Alt+Up/Down/0/V) are registered directly with Windows.
+
+To build it, install [MSYS2](https://www.msys2.org) and in its UCRT64 shell:
+
+```sh
+pacman -S --needed zip mingw-w64-ucrt-x86_64-{toolchain,cmake,ninja,pkgconf,qt6-base,qt6-tools,libjpeg-turbo}
+packaging/windows/build-windows.sh    # results in dist/
+```
+
+The virtual camera filter is based on [softcam](https://github.com/tshino/softcam)
+(MIT, in `third_party/softcam`).
 
 ### Making the packages
 

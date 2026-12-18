@@ -12,7 +12,7 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
-#include <linux/videodev2.h>
+#include "v4l2/V4l2Defs.h"
 
 #include <climits>
 #include <cmath>

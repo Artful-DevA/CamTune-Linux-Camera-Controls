@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ControlWorker.h"
 
+#include "core/Platform.h"
+#include "v4l2/V4l2Defs.h"
+
 #include <algorithm>
 #include <chrono>
-#include <fcntl.h>
-#include <linux/videodev2.h>
-#include <pthread.h>
-#include <unistd.h>
 
 namespace cam {
 
@@ -38,7 +37,7 @@ void ControlWorker::start()
         return;
     m_stop = false;
     m_thread = std::thread([this] { run(); });
-    pthread_setname_np(m_thread.native_handle(), "cam-controls");
+    setThreadName(m_thread, "cam-controls");
 }
 
 void ControlWorker::stop()
@@ -151,13 +150,12 @@ void ControlWorker::run()
         }
 
         if (wanted != openPath) {
-            if (fd >= 0)
-                ::close(fd);
+            v4l2::closeControls(fd);
             fd = -1;
             controls.clear();
             openPath = wanted;
             if (!wanted.empty()) {
-                fd = ::open(wanted.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+                fd = v4l2::openControls(wanted);
                 if (fd >= 0)
                     controls = v4l2::enumerateControls(fd);
             }
@@ -216,8 +214,7 @@ void ControlWorker::run()
             dirty = false;
         }
     }
-    if (fd >= 0)
-        ::close(fd);
+    v4l2::closeControls(fd);
 }
 
 } // namespace cam

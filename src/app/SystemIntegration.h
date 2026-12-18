@@ -6,8 +6,8 @@
 
 namespace app {
 
-// Watches logind's PrepareForSleep signal so the camera can be released
-// before suspend and reopened cleanly after resume.
+// Watches logind's PrepareForSleep signal (Windows: power broadcasts) so the
+// camera can be released before suspend and reopened cleanly after resume.
 class SleepMonitor : public QObject {
     Q_OBJECT
 public:
@@ -23,6 +23,13 @@ private Q_SLOTS:
 
 private:
     bool m_connected = false;
+#ifdef CAMTUNE_WINDOWS
+    class Filter;
+    Filter *m_filter = nullptr;
+
+public:
+    ~SleepMonitor() override;
+#endif
 };
 
 namespace autostart {
@@ -36,5 +43,11 @@ void migrateLegacyConfig();
 
 // Locates the privileged v4l2loopback setup helper.
 QString setupHelperPath();
+
+#ifdef CAMTUNE_WINDOWS
+// Registers the bundled CamTune Camera DirectShow filter (asks for
+// administrator rights). Returns false with a message on failure or cancel.
+bool installVirtualCamera(QString *error);
+#endif
 
 } // namespace app

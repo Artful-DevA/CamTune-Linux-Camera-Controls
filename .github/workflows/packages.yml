@@ -11,6 +11,9 @@ on:
     paths:
       - 'CMakeLists.txt'
       - 'packaging/**'
+      - 'src/win/**'
+      - 'src/app/win/**'
+      - 'third_party/**'
       - '.github/workflows/packages.yml'
   workflow_dispatch:
 
@@ -113,10 +116,51 @@ jobs:
           name: appimage
           path: dist/*.AppImage
 
+  windows:
+    name: Windows (installer)
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            zip
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-ffmpeg
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build
+        run: packaging/windows/build-windows.sh
+      - name: Install with the installer and test the installed copy
+        run: |
+          ./dist/CamTune-*-Windows-Setup.exe //VERYSILENT //SUPPRESSMSGBOXES //NORESTART //LOG=dist/install.log || { cat dist/install.log; exit 1; }
+          rm -f dist/install.log
+          reg query 'HKCR\CLSID\{83CCA0C0-0E07-4CCE-9794-BA13563DB04A}\InprocServer32'
+          packaging/windows/test-windows.sh "/c/Program Files/CamTune"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [deb, rpm, arch, appimage]
+    needs: [deb, rpm, arch, appimage, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/Application.h"
-#include "app/DBusService.h"
 #include "app/PresetStore.h"
+#include "app/RemoteControl.h"
 #include "app/SystemIntegration.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QCoreApplication>
-#include <QDBusConnection>
-#include <QDBusConnectionInterface>
-#include <QDBusInterface>
-#include <QDBusReply>
+#include <QProcess>
 #include <QTimer>
 
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
-#include <unistd.h>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 #include <functional>
 
 namespace {
@@ -60,31 +61,23 @@ bool parsePan(const QString &s, double &x, double &y)
 // Sends the commands to a running instance. Returns the process exit code.
 int runRemote(const Commands &c)
 {
-    QDBusInterface iface(QString::fromLatin1(app::kDBusService), QString::fromLatin1(app::kDBusPath),
-                         QString::fromLatin1(app::kDBusInterface));
-    if (!iface.isValid()) {
-        err(QStringLiteral("camtune is running but its D-Bus interface is not reachable."));
-        return 1;
-    }
     int rc = 0;
-    auto check = [&](const QDBusMessage &m) {
-        if (m.type() == QDBusMessage::ErrorMessage) {
-            err(m.errorMessage());
+    auto call = [&](const QString &method, const QVariantList &args = {}) {
+        app::RemoteReply r = app::remoteCall(method, args);
+        if (!r.ok) {
+            err(r.error);
             rc = 1;
         }
-        return m;
+        return r;
     };
     if (c.listPresets) {
-        QDBusReply<QStringList> r = iface.call(QStringLiteral("ListPresets"));
-        if (r.isValid())
-            for (const QString &s : r.value())
-                out(s);
-        else
-            rc = 1;
+        app::RemoteReply r = call(QStringLiteral("ListPresets"));
+        for (const QString &s : r.value.toStringList())
+            out(s);
     }
     if (!c.preset.isEmpty()) {
-        QDBusReply<bool> r = iface.call(QStringLiteral("ApplyPreset"), c.preset);
-        if (!r.isValid() || !r.value()) {
+        app::RemoteReply r = app::remoteCall(QStringLiteral("ApplyPreset"), {c.preset});
+        if (!r.ok || !r.value.toBool()) {
             err(QStringLiteral("No preset named or numbered “%1”.").arg(c.preset));
             rc = 2;
         }
@@ -93,57 +86,51 @@ int runRemote(const Commands &c)
         bool ok = false;
         double z = c.zoom.toDouble(&ok);
         if (ok)
-            check(iface.call(QStringLiteral("SetZoom"), z));
+            call(QStringLiteral("SetZoom"), {z});
         else {
             err(QStringLiteral("Invalid zoom value."));
             rc = 2;
         }
     }
     if (c.zoomIn)
-        check(iface.call(QStringLiteral("AdjustZoom"), 0.1));
+        call(QStringLiteral("AdjustZoom"), {0.1});
     if (c.zoomOut)
-        check(iface.call(QStringLiteral("AdjustZoom"), -0.1));
+        call(QStringLiteral("AdjustZoom"), {-0.1});
     if (!c.pan.isEmpty()) {
         double x, y;
         if (parsePan(c.pan, x, y))
-            check(iface.call(QStringLiteral("SetPan"), x, y));
+            call(QStringLiteral("SetPan"), {x, y});
         else {
             err(QStringLiteral("Pan must be given as X,Y with values from -1 to 1."));
             rc = 2;
         }
     }
     if (c.resetFraming)
-        check(iface.call(QStringLiteral("ResetFraming")));
+        call(QStringLiteral("ResetFraming"));
     if (!c.virtualCamera.isEmpty()) {
         const QString v = c.virtualCamera.toLower();
         if (v == QStringLiteral("toggle"))
-            check(iface.call(QStringLiteral("ToggleVirtualCamera")));
+            call(QStringLiteral("ToggleVirtualCamera"));
         else if (v == QStringLiteral("on") || v == QStringLiteral("off"))
-            check(iface.call(QStringLiteral("SetVirtualCamera"), v == QStringLiteral("on")));
+            call(QStringLiteral("SetVirtualCamera"), {v == QStringLiteral("on")});
         else {
             err(QStringLiteral("--virtual-camera expects on, off or toggle."));
             rc = 2;
         }
     }
     if (c.show)
-        check(iface.call(QStringLiteral("ShowWindow")));
+        call(QStringLiteral("ShowWindow"));
     if (c.status) {
-        QDBusReply<QString> r = iface.call(QStringLiteral("Status"));
-        if (r.isValid())
-            out(r.value());
-        else
-            rc = 1;
+        app::RemoteReply r = call(QStringLiteral("Status"));
+        if (r.ok)
+            out(r.value.toString());
     }
     if (c.quit)
-        check(iface.call(QStringLiteral("Quit")));
+        call(QStringLiteral("Quit"));
     return rc;
 }
 
-bool instanceRunning()
-{
-    auto bus = QDBusConnection::sessionBus();
-    return bus.isConnected() && bus.interface()->isServiceRegistered(QString::fromLatin1(app::kDBusService));
-}
+bool instanceRunning() { return app::remoteInstanceRunning(); }
 
 } // namespace
 
@@ -153,6 +140,16 @@ int main(int argc, char **argv)
     QCoreApplication::setApplicationName(QStringLiteral("camtune"));
     QCoreApplication::setApplicationVersion(QStringLiteral(CAMTUNE_VERSION));
 
+#ifdef _WIN32
+    // A GUI program has no console: unless its output is redirected, print to
+    // the console it was started from.
+    const DWORD outType = GetFileType(GetStdHandle(STD_OUTPUT_HANDLE));
+    if (argc > 1 && (outType == FILE_TYPE_UNKNOWN || outType == FILE_TYPE_CHAR) &&
+        AttachConsole(ATTACH_PARENT_PROCESS)) {
+        std::freopen("CONOUT$", "w", stdout);
+        std::freopen("CONOUT$", "w", stderr);
+    }
+#endif
     QStringList args;
     for (int i = 0; i < argc; ++i)
         args << QString::fromLocal8Bit(argv[i]);
@@ -233,6 +230,14 @@ int main(int argc, char **argv)
         }
         // Not running: start the application in a fresh process image, which
         // then applies the requested commands.
+#ifdef _WIN32
+        QStringList startArgs = args.mid(1);
+        startArgs.prepend(QStringLiteral("--gui-start"));
+        if (QProcess::startDetached(QCoreApplication::applicationFilePath(), startArgs))
+            return 0;
+        err(QStringLiteral("Could not start camtune."));
+        return 1;
+#else
         std::vector<char *> argvNew(argv, argv + argc);
         static char flag[] = "--gui-start";
         argvNew.insert(argvNew.begin() + 1, flag);
@@ -240,6 +245,7 @@ int main(int argc, char **argv)
         execv("/proc/self/exe", argvNew.data());
         err(QStringLiteral("Could not start camtune: %1").arg(QString::fromLocal8Bit(std::strerror(errno))));
         return 1;
+#endif
     }
 
     QApplication qapp(argc, argv);
@@ -258,7 +264,7 @@ int main(int argc, char **argv)
 
     app::migrateLegacyConfig();
     app::Application application;
-    if (!application.registerDBus()) {
+    if (!application.registerRemoteControl()) {
         // Lost a start-up race with another instance: hand over to it.
         Commands c = cmd;
         if (!c.remote())

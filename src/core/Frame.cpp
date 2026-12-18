@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Frame.h"
 
+#ifdef _WIN32
+#include <malloc.h>
+#endif
+
 #include <cstring>
 
 namespace cam {
@@ -23,16 +27,34 @@ const char *pixelFormatName(PixelFormat f)
     return "invalid";
 }
 
+void *allocAligned(size_t bytes)
+{
+#ifdef _WIN32
+    return _aligned_malloc(bytes, 64);
+#else
+    return std::aligned_alloc(64, bytes);
+#endif
+}
+
+void freeAligned(void *p)
+{
+#ifdef _WIN32
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
+
 bool Frame::ensureCapacity(size_t bytes)
 {
     if (bytes <= capacity && storage)
         return true;
-    std::free(storage);
+    freeAligned(storage);
     storage = nullptr;
     capacity = 0;
     // 64-byte alignment keeps rows friendly to SIMD loads.
     size_t rounded = (bytes + 63) & ~size_t(63);
-    void *p = std::aligned_alloc(64, rounded ? rounded : 64);
+    void *p = allocAligned(rounded ? rounded : 64);
     if (!p)
         return false;
     storage = static_cast<uint8_t *>(p);

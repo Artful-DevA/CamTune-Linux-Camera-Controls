@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "PreviewWidget.h"
 
+#ifdef CAMTUNE_WINDOWS
+#include "core/ColorConvert.h"
+#endif
+
 #include <QMouseEvent>
 #include <QPainter>
 #include <QWheelEvent>
@@ -9,6 +13,7 @@
 
 namespace ui {
 
+#ifndef CAMTUNE_WINDOWS
 namespace {
 
 const char *kVertex = R"(
@@ -42,15 +47,25 @@ void main() {
 )";
 
 } // namespace
+#endif
 
+#ifdef CAMTUNE_WINDOWS
+PreviewWidget::PreviewWidget(QWidget *parent) : QWidget(parent)
+{
+    setAttribute(Qt::WA_OpaquePaintEvent);
+#else
 PreviewWidget::PreviewWidget(QWidget *parent) : QOpenGLWidget(parent)
 {
+#endif
     setMinimumSize(320, 180);
     setMouseTracking(false);
     setFocusPolicy(Qt::ClickFocus);
     setToolTip(tr("Scroll to zoom, drag to pan, double-click to reset framing"));
 }
 
+#ifdef CAMTUNE_WINDOWS
+PreviewWidget::~PreviewWidget() = default;
+#else
 PreviewWidget::~PreviewWidget()
 {
     makeCurrent();
@@ -68,6 +83,7 @@ void PreviewWidget::releaseGL()
     m_program.reset();
     m_glReady = false;
 }
+#endif
 
 void PreviewWidget::setFrame(cam::FramePtr frame)
 {
@@ -112,6 +128,7 @@ void PreviewWidget::setOverlayRects(const QList<QRectF> &rects, bool ellipse)
     update();
 }
 
+#ifndef CAMTUNE_WINDOWS
 void PreviewWidget::initializeGL()
 {
     initializeOpenGLFunctions();
@@ -161,6 +178,7 @@ void PreviewWidget::uploadFrame()
     m_texW = f.width;
     m_texH = f.height;
 }
+#endif
 
 QRectF PreviewWidget::pictureRect() const
 {
@@ -184,6 +202,30 @@ QPointF PreviewWidget::toNormalized(const QPointF &pos) const
     return QPointF((pos.x() - r.x()) / r.width(), (pos.y() - r.y()) / r.height());
 }
 
+#ifdef CAMTUNE_WINDOWS
+void PreviewWidget::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.fillRect(rect(), palette().color(QPalette::Window).darker(140));
+    if (m_frame && m_dirty) {
+        const cam::Frame &f = *m_frame;
+        if (m_image.width() != f.width || m_image.height() != f.height)
+            m_image = QImage(f.width, f.height, QImage::Format_BGR888);
+        cam::i420ToBgr24(f, m_image.bits(), int(m_image.bytesPerLine()));
+        m_texW = f.width;
+        m_texH = f.height;
+        m_dirty = false;
+        // Drop our reference right away: the pipeline can reuse the buffer.
+        m_frame.reset();
+    }
+    const QRectF pr = pictureRect();
+    if (!pr.isEmpty() && !m_image.isNull()) {
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawImage(pr, m_image);
+    }
+    paintOverlays(painter, pr);
+}
+#else
 void PreviewWidget::paintGL()
 {
     QPainter painter(this);
@@ -229,7 +271,12 @@ void PreviewWidget::paintGL()
         glActiveTexture(GL_TEXTURE0);
     }
     painter.endNativePainting();
+    paintOverlays(painter, pr);
+}
+#endif
 
+void PreviewWidget::paintOverlays(QPainter &painter, const QRectF &pr)
+{
     painter.setRenderHint(QPainter::Antialiasing);
     if (!pr.isEmpty() && !m_overlay.isEmpty()) {
         QPen pen(QColor(255, 210, 60), 2, Qt::DashLine);

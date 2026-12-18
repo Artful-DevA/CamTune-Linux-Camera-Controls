@@ -44,7 +44,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
-#include <linux/videodev2.h>
+#include "v4l2/V4l2Defs.h"
 
 #include <cmath>
 
@@ -1115,8 +1115,13 @@ void MainWindow::updateBanner()
     }
     if (m_ctl.output().enabled && m_ctl.outputState() == cam::OutputState::NoDevice) {
         text += (text.isEmpty() ? QString() : QStringLiteral("\n")) +
+#ifdef CAMTUNE_WINDOWS
+                tr("The virtual camera is not installed. "
+                   "Click the Virtual Camera button or use Tools → Set Up Virtual Camera… to install it.");
+#else
                 tr("The virtual camera is not available (the v4l2loopback module is not loaded). "
                    "Click the Virtual Camera button or use Tools → Set Up Virtual Camera… to fix it.");
+#endif
     } else if (m_ctl.output().enabled && m_ctl.outputState() == cam::OutputState::Error) {
         text += (text.isEmpty() ? QString() : QStringLiteral("\n")) + m_ctl.outputMessage();
         level = QStringLiteral("error");
@@ -1452,6 +1457,30 @@ void MainWindow::hideEvent(QHideEvent *e)
 
 void MainWindow::runVirtualCameraSetup()
 {
+#ifdef CAMTUNE_WINDOWS
+    QMessageBox box(this);
+    box.setWindowTitle(tr("Set Up Virtual Camera"));
+    box.setTextFormat(Qt::RichText);
+    box.setText(tr("<p>The virtual camera appears as <b>CamTune Camera</b> in Zoom, Teams, Discord, OBS and "
+                   "browsers (Chrome, Edge). Installing it needs administrator rights once.</p>"
+                   "<p>Apps that only use the newer Windows camera system, such as the Camera app, do not "
+                   "list it.</p>"));
+    auto *installBtn = box.addButton(tr("Install Virtual Camera"), QMessageBox::AcceptRole);
+    box.addButton(QMessageBox::Cancel);
+    box.exec();
+    if (box.clickedButton() != installBtn)
+        return;
+    QString err;
+    if (app::installVirtualCamera(&err)) {
+        m_ctl.refreshDevices();
+        QMessageBox::information(this, tr("Set Up Virtual Camera"),
+                                 tr("The virtual camera is installed. Turn it on with the Virtual Camera button, "
+                                    "then pick “CamTune Camera” in your call app. Apps that were already open may "
+                                    "need a restart to see it."));
+    } else {
+        QMessageBox::warning(this, tr("Set Up Virtual Camera"), err);
+    }
+#else
     const QString helper = app::setupHelperPath();
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Set Up Virtual Camera"));
@@ -1520,6 +1549,7 @@ void MainWindow::runVirtualCameraSetup()
     dlg.exec();
     if (proc->state() != QProcess::NotRunning)
         proc->waitForFinished(30000);
+#endif
 }
 
 void MainWindow::showAutomationHelp()

@@ -2,17 +2,13 @@
 #include "CaptureWorker.h"
 
 #include "core/Clock.h"
+#include "core/Platform.h"
 #include "core/Processor.h"
+#include "v4l2/V4l2Defs.h"
 
 #include <algorithm>
 #include <cerrno>
-#include <climits>
 #include <cstdlib>
-#include <linux/videodev2.h>
-#include <poll.h>
-#include <pthread.h>
-#include <sys/eventfd.h>
-#include <unistd.h>
 
 namespace cam {
 
@@ -25,15 +21,12 @@ constexpr int64_t kIdleReleaseMs = 1500;
 CaptureWorker::CaptureWorker(Mailbox<FramePtr> &output, Counters &counters, const EngineCallbacks &cb)
     : m_output(output), m_counters(counters), m_cb(cb)
 {
-    m_wakeFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     m_pool = FramePool::create(4);
 }
 
 CaptureWorker::~CaptureWorker()
 {
     stop();
-    if (m_wakeFd >= 0)
-        ::close(m_wakeFd);
 }
 
 void CaptureWorker::start()
@@ -42,7 +35,7 @@ void CaptureWorker::start()
         return;
     m_stop = false;
     m_thread = std::thread([this] { run(); });
-    pthread_setname_np(m_thread.native_handle(), "cam-capture");
+    setThreadName(m_thread, "cam-capture");
 }
 
 void CaptureWorker::stop()
@@ -54,27 +47,9 @@ void CaptureWorker::stop()
     m_device.close();
 }
 
-void CaptureWorker::wake()
-{
-    if (m_wakeFd >= 0) {
-        uint64_t one = 1;
-        ssize_t r = ::write(m_wakeFd, &one, sizeof one);
-        (void)r;
-    }
-}
+void CaptureWorker::wake() { m_wake.signal(); }
 
-bool CaptureWorker::waitWake(int timeoutMs)
-{
-    pollfd p{m_wakeFd, POLLIN, 0};
-    int r = poll(&p, 1, timeoutMs);
-    if (r > 0 && (p.revents & POLLIN)) {
-        uint64_t v;
-        ssize_t n = ::read(m_wakeFd, &v, sizeof v);
-        (void)n;
-        return true;
-    }
-    return false;
-}
+bool CaptureWorker::waitWake(int timeoutMs) { return m_wake.wait(timeoutMs); }
 
 void CaptureWorker::selectCamera(const CameraSelection &sel)
 {
@@ -173,8 +148,8 @@ void CaptureWorker::setState(CameraState s, const std::string &msg)
 bool CaptureWorker::resolvePath(const CameraSelection &sel, std::string &path)
 {
     if (!sel.byIdPath.empty()) {
-        char resolved[PATH_MAX];
-        if (realpath(sel.byIdPath.c_str(), resolved)) {
+        std::string resolved;
+        if (v4l2::resolveStablePath(sel.byIdPath, resolved)) {
             v4l2::DeviceInfo info;
             if (v4l2::queryDevice(resolved, info) && info.isCapture) {
                 path = resolved;
@@ -429,17 +404,11 @@ void CaptureWorker::run()
             lastFrameNs = monotonicNs();
         }
 
-        pollfd fds[2] = {{m_device.fd(), POLLIN, 0}, {m_wakeFd, POLLIN, 0}};
-        int r = poll(fds, 2, 250);
-        if (r > 0 && (fds[1].revents & POLLIN)) {
-            uint64_t v;
-            ssize_t n = ::read(m_wakeFd, &v, sizeof v);
-            (void)n;
-        }
+        const int ready = m_device.wait(m_wake, 250);
         m_device.requeueReturned();
 
         const int64_t now = monotonicNs();
-        if (r > 0 && (fds[0].revents & (POLLIN | POLLERR | POLLHUP))) {
+        if (ready & v4l2::CaptureDevice::kFrameReady) {
             FramePtr frame;
             int err = 0, dropped = 0;
             auto st = m_device.dequeueLatest(frame, err, dropped);

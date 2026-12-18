@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Unit tests for the Qt-free core. Run with ctest or directly.
 
+#include "core/ColorConvert.h"
 #include "core/Blur.h"
 #include "core/Effects.h"
 #include "core/PersonSegmenter.h"
@@ -14,7 +15,7 @@
 #include "pipeline/Engine.h"
 #include "v4l2/V4l2Util.h"
 
-#include <linux/videodev2.h>
+#include "v4l2/V4l2Defs.h"
 #include <turbojpeg.h>
 
 #include <atomic>
@@ -1009,6 +1010,30 @@ TEST(fireworks_are_occasional_and_avoid_face)
     CHECK(quietFrames > 30 * 60 * 0.45);     // the sky is empty much of the time
     CHECK(faceRate < sideRate / 3);
     CHECK(faceHits > 0);                     // one passes by now and then
+}
+
+// The Windows virtual camera sends BGR; check the conversion against BT.601.
+TEST(i420_to_bgr_matches_bt601)
+{
+    Frame f;
+    CHECK(f.allocI420(8, 4));
+    struct Px {
+        int y, u, v;
+    } samples[] = {{16, 128, 128}, {235, 128, 128}, {81, 90, 240}, {145, 54, 34}, {41, 240, 110}, {128, 128, 128}};
+    for (const Px &p : samples) {
+        std::memset(f.plane[0], p.y, size_t(f.stride[0]) * 4);
+        std::memset(f.plane[1], p.u, size_t(f.stride[1]) * 2);
+        std::memset(f.plane[2], p.v, size_t(f.stride[2]) * 2);
+        std::vector<uint8_t> bgr(8 * 3 * 4);
+        i420ToBgr24(f, bgr.data(), 8 * 3);
+        const double yy = 1.164 * (p.y - 16), u = p.u - 128, v = p.v - 128;
+        const double r = yy + 1.596 * v, g = yy - 0.392 * u - 0.813 * v, b = yy + 2.017 * u;
+        auto clampd = [](double x) { return std::clamp(x, 0.0, 255.0); };
+        const uint8_t *px = &bgr[3 * 5 + 8 * 3 * 2];
+        CHECK(std::abs(px[2] - clampd(r)) < 1.5);
+        CHECK(std::abs(px[1] - clampd(g)) < 1.5);
+        CHECK(std::abs(px[0] - clampd(b)) < 1.5);
+    }
 }
 
 TEST(halloween_stays_in_its_corner)

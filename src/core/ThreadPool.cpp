@@ -2,7 +2,7 @@
 #include "ThreadPool.h"
 
 #include <algorithm>
-#include <pthread.h>
+#include "Platform.h"
 
 namespace cam {
 
@@ -11,7 +11,7 @@ ThreadPool::ThreadPool(int threads)
     threads = std::max(1, threads);
     for (int i = 1; i < threads; ++i) {
         m_workers.emplace_back([this] { workerLoop(); });
-        pthread_setname_np(m_workers.back().native_handle(), "cam-worker");
+        setThreadName(m_workers.back(), "cam-worker");
     }
 }
 

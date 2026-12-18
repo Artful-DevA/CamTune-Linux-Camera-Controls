@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "CameraControls.h"
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include "V4l2Util.h"
 
 #include <algorithm>
@@ -10,6 +13,14 @@
 #include <set>
 
 namespace cam::v4l2 {
+
+int openControls(const std::string &path) { return ::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC); }
+
+void closeControls(int handle)
+{
+    if (handle >= 0)
+        ::close(handle);
+}
 
 namespace {
 
@@ -116,61 +127,6 @@ bool queryExt(int fd, uint32_t id, v4l2_query_ext_ctrl &q)
 }
 
 } // namespace
-
-uint32_t autoControlFor(uint32_t id)
-{
-    switch (id) {
-    case V4L2_CID_EXPOSURE_ABSOLUTE:
-    case V4L2_CID_EXPOSURE:
-    case V4L2_CID_IRIS_ABSOLUTE:
-        return V4L2_CID_EXPOSURE_AUTO;
-    case V4L2_CID_WHITE_BALANCE_TEMPERATURE:
-    case V4L2_CID_RED_BALANCE:
-    case V4L2_CID_BLUE_BALANCE:
-        return V4L2_CID_AUTO_WHITE_BALANCE;
-    case V4L2_CID_FOCUS_ABSOLUTE:
-    case V4L2_CID_FOCUS_RELATIVE:
-        return V4L2_CID_FOCUS_AUTO;
-    case V4L2_CID_GAIN:
-        return V4L2_CID_AUTOGAIN;
-    case V4L2_CID_HUE:
-        return V4L2_CID_HUE_AUTO;
-    default:
-        return 0;
-    }
-}
-
-ControlGroup controlGroup(uint32_t id)
-{
-    switch (id) {
-    case V4L2_CID_EXPOSURE_AUTO:
-    case V4L2_CID_EXPOSURE_ABSOLUTE:
-    case V4L2_CID_EXPOSURE:
-    case V4L2_CID_EXPOSURE_AUTO_PRIORITY:
-    case V4L2_CID_AUTO_EXPOSURE_BIAS:
-    case V4L2_CID_FOCUS_AUTO:
-    case V4L2_CID_FOCUS_ABSOLUTE:
-    case V4L2_CID_AUTOGAIN:
-    case V4L2_CID_GAIN:
-    case V4L2_CID_AUTO_WHITE_BALANCE:
-    case V4L2_CID_WHITE_BALANCE_TEMPERATURE:
-    case V4L2_CID_BACKLIGHT_COMPENSATION:
-    case V4L2_CID_POWER_LINE_FREQUENCY:
-    case V4L2_CID_ZOOM_ABSOLUTE:
-    case V4L2_CID_PAN_ABSOLUTE:
-    case V4L2_CID_TILT_ABSOLUTE:
-        return ControlGroup::Camera;
-    case V4L2_CID_BRIGHTNESS:
-    case V4L2_CID_CONTRAST:
-    case V4L2_CID_SATURATION:
-    case V4L2_CID_HUE:
-    case V4L2_CID_GAMMA:
-    case V4L2_CID_SHARPNESS:
-        return ControlGroup::Color;
-    default:
-        return ControlGroup::Advanced;
-    }
-}
 
 std::vector<ControlInfo> enumerateControls(int fd)
 {

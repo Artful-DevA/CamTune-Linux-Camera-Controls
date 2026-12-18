@@ -117,6 +117,14 @@ CameraController::CameraController(AppSettings &settings, QObject *parent)
     m_devRescan.setSingleShot(true);
     m_devRescan.setInterval(400);
     connect(&m_devRescan, &QTimer::timeout, this, &CameraController::refreshDevices);
+#ifdef CAMTUNE_WINDOWS
+    // Windows: a light periodic rescan (enumeration lists devices without
+    // opening them) also notices the virtual camera being installed.
+    auto *poll = new QTimer(this);
+    poll->setInterval(3000);
+    connect(poll, &QTimer::timeout, this, [this] { m_devRescan.start(); });
+    poll->start();
+#else
     m_devWatcher.addPath(QStringLiteral("/dev"));
     if (QFileInfo::exists(QStringLiteral("/dev/v4l/by-id")))
         m_devWatcher.addPath(QStringLiteral("/dev/v4l/by-id"));
@@ -126,6 +134,7 @@ CameraController::CameraController(AppSettings &settings, QObject *parent)
             m_devWatcher.addPath(QStringLiteral("/dev/v4l/by-id"));
         m_devRescan.start();
     });
+#endif
 }
 
 CameraController::~CameraController() { shutdown(); }
@@ -146,8 +155,11 @@ void CameraController::start()
 
 void CameraController::shutdown()
 {
-    if (!m_engine)
+    // Runs once: the application shuts down explicitly, and the destructor
+    // must not touch settings that may already be gone.
+    if (!m_engine || m_shutDown)
         return;
+    m_shutDown = true;
     m_saveTimer.stop();
     saveNow();
     m_enumPool.waitForDone();

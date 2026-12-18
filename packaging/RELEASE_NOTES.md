@@ -13,13 +13,16 @@ Download the file for your system from **Assets** below, then:
 | Fedora 43 | `camtune-*-fedora-43.x86_64.rpm` | `sudo dnf install ./camtune-*-fedora-43.x86_64.rpm` |
 | Arch Linux · EndeavourOS · Manjaro | `camtune-*-x86_64.pkg.tar.zst` | `sudo pacman -U ./camtune-*-x86_64.pkg.tar.zst` |
 | Anything else | `CamTune-*-x86_64.AppImage` | `chmod +x CamTune-*.AppImage && ./CamTune-*.AppImage` |
+| Windows 10 / 11 (64-bit) | `CamTune-*-Windows-Setup.exe` | Run it. It also installs the **CamTune Camera** virtual camera. |
+| Windows, no install | `CamTune-*-Windows-Portable.zip` | Unzip, run `camtune.exe`, then **Tools → Set Up Virtual Camera…** |
 
 Run the install command in the folder you downloaded to (usually `cd ~/Downloads`).
 Use `apt install ./file.deb` rather than double-clicking, so missing dependencies
 are installed too.
 
-Then open **CamTune** from your app menu and choose **Tools → Set Up Virtual
-Camera…** once. Fedora needs the free [RPM Fusion](https://rpmfusion.org/Configuration)
+On Linux, open **CamTune** from your app menu and choose **Tools → Set Up Virtual
+Camera…** once. On Windows the installer sets up the virtual camera; pick
+**CamTune Camera** in Zoom, Teams, Discord, OBS or your browser. Fedora needs the free [RPM Fusion](https://rpmfusion.org/Configuration)
 repository for the virtual camera module.
 
 `SHA256SUMS` lists checksums for every file (`sha256sum -c SHA256SUMS --ignore-missing`).

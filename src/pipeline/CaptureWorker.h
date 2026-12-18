@@ -65,7 +65,7 @@ private:
 
     std::thread m_thread;
     std::atomic<bool> m_stop{false};
-    int m_wakeFd = -1;
+    WakeSignal m_wake;
 
     mutable std::mutex m_mutex;
     Config m_config;

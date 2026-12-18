@@ -105,6 +105,7 @@ private:
 
     AppSettings &m_settings;
     std::unique_ptr<cam::Engine> m_engine;
+    bool m_shutDown = false;
 
     cam::CameraSelection m_camera;
     cam::CaptureRequest m_capture;

@@ -6,10 +6,27 @@
 #include <ctime>
 #include <fcntl.h>
 #include <linux/videodev2.h>
+#include <poll.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
 namespace cam::v4l2 {
+
+bool CaptureDevice::isOpen() const { return m_fd >= 0; }
+
+int CaptureDevice::wait(WakeSignal &wake, int timeoutMs)
+{
+    pollfd fds[2] = {{m_fd, POLLIN, 0}, {int(wake.native()), POLLIN, 0}};
+    int r = poll(fds, 2, timeoutMs);
+    int out = 0;
+    if (r > 0 && (fds[1].revents & POLLIN)) {
+        wake.clear();
+        out |= kWoken;
+    }
+    if (r > 0 && (fds[0].revents & (POLLIN | POLLERR | POLLHUP)))
+        out |= kFrameReady;
+    return out;
+}
 
 struct CaptureDevice::BufferSet {
     struct Map {

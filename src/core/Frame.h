@@ -28,6 +28,10 @@ enum class PixelFormat : uint8_t {
 
 const char *pixelFormatName(PixelFormat f);
 
+// 64-byte aligned allocation (aligned_alloc / _aligned_malloc).
+void *allocAligned(size_t bytes);
+void freeAligned(void *p);
+
 struct Frame {
     PixelFormat format = PixelFormat::Invalid;
     int width = 0;
@@ -54,7 +58,7 @@ struct Frame {
     Frame() = default;
     Frame(const Frame &) = delete;
     Frame &operator=(const Frame &) = delete;
-    ~Frame() { std::free(storage); }
+    ~Frame() { freeAligned(storage); }
 
     bool ensureCapacity(size_t bytes);
 

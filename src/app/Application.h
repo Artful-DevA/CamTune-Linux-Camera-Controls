@@ -26,7 +26,7 @@ public:
     ~Application() override;
 
     // Returns false if the D-Bus name is already owned (another instance).
-    bool registerDBus();
+    bool registerRemoteControl();
     void start(bool minimized);
 
     CameraController &controller() { return *m_controller; }

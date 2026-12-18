@@ -4,10 +4,10 @@
 #include "CaptureWorker.h"
 #include "OutputWorker.h"
 #include "core/Clock.h"
+#include "core/Platform.h"
 
 #include <algorithm>
 #include <chrono>
-#include <pthread.h>
 
 namespace cam {
 
@@ -29,7 +29,7 @@ void ProcessingWorker::start()
         return;
     m_stop = false;
     m_thread = std::thread([this] { run(); });
-    pthread_setname_np(m_thread.native_handle(), "cam-process");
+    setThreadName(m_thread, "cam-process");
 }
 
 void ProcessingWorker::stop()

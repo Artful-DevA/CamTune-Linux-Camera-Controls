@@ -3,10 +3,16 @@
 
 #include "core/Frame.h"
 
+#ifdef CAMTUNE_WINDOWS
+#include <QImage>
+#include <QWidget>
+#else
 #include <QOpenGLBuffer>
 #include <QOpenGLFunctions>
 #include <QOpenGLShaderProgram>
 #include <QOpenGLWidget>
+#endif
+#include <QPainter>
 #include <QPointF>
 #include <QRectF>
 
@@ -18,7 +24,15 @@ namespace ui {
 // single-channel textures and converted to RGB in a fragment shader, so the
 // CPU never converts colorspace for display. Rendering is driven by frame
 // arrival and coalesced by Qt's update(), independent of the pipeline.
+//
+// On Windows the frame is converted on the CPU and painted with QPainter
+// instead: many Windows machines (virtual machines, Remote Desktop, basic
+// display drivers) offer only OpenGL 1.1.
+#ifdef CAMTUNE_WINDOWS
+class PreviewWidget : public QWidget {
+#else
 class PreviewWidget : public QOpenGLWidget, protected QOpenGLFunctions {
+#endif
     Q_OBJECT
 public:
     enum class Interaction { Navigate, DrawRect, PickPoint };
@@ -43,8 +57,12 @@ Q_SIGNALS:
     void doubleClicked();
 
 protected:
+#ifdef CAMTUNE_WINDOWS
+    void paintEvent(QPaintEvent *e) override;
+#else
     void initializeGL() override;
     void paintGL() override;
+#endif
     void wheelEvent(QWheelEvent *e) override;
     void mousePressEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
@@ -54,8 +72,11 @@ protected:
 private:
     QRectF pictureRect() const;
     QPointF toNormalized(const QPointF &widgetPos) const;
+    void paintOverlays(QPainter &painter, const QRectF &pr);
+#ifndef CAMTUNE_WINDOWS
     void uploadFrame();
     void releaseGL();
+#endif
 
     cam::FramePtr m_frame;
     bool m_dirty = false;
@@ -64,10 +85,14 @@ private:
     QList<QRectF> m_overlay;
     bool m_overlayEllipse = false;
 
+#ifdef CAMTUNE_WINDOWS
+    QImage m_image;
+#else
     bool m_glReady = false;
     std::unique_ptr<QOpenGLShaderProgram> m_program;
     QOpenGLBuffer m_vbo;
     GLuint m_tex[3] = {0, 0, 0};
+#endif
     int m_texW = 0, m_texH = 0;
 
     bool m_dragging = false;

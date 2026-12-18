@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Application.h"
 
-#include "DBusService.h"
+#include "RemoteControl.h"
 #include "GlobalShortcuts.h"
 #include "SystemIntegration.h"
 #include "ui/MainWindow.h"
 
 #include <QApplication>
-#include <QDBusConnection>
 #include <QTimer>
 
 namespace app {
@@ -56,17 +55,7 @@ Application::~Application()
     m_controller->shutdown();
 }
 
-bool Application::registerDBus()
-{
-    auto bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected())
-        return true; // no session bus: run without automation support
-    if (!bus.registerService(QString::fromLatin1(kDBusService)))
-        return false; // another instance owns the name
-    new DBusAdaptor(this);
-    bus.registerObject(QString::fromLatin1(kDBusPath), this);
-    return true;
-}
+bool Application::registerRemoteControl() { return app::registerRemoteControl(this); }
 
 void Application::start(bool minimized)
 {
