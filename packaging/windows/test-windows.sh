@@ -74,6 +74,8 @@ sleep 3
 app --status | tee "$tmp/status.txt"
 size=$(grab "$tmp/app.rgb") || fail "could not read frames from the app"
 echo "app sends $size: centre $(pixel "$tmp/app.rgb" ${size%x*} ${size#*x} $((${size%x*} / 2)) $((${size#*x} / 2)))"
+# The app's own "no camera" picture must arrive, not the filter's placeholder.
+cmp -s "$tmp/app.rgb" "$tmp/ph.rgb" && fail "the app is on but the camera still shows the filter's placeholder"
 app --quit || fail "--quit failed"
 for _ in 1 2 3 4 5 6 7 8 9 10; do
     kill -0 $apid 2>/dev/null || break
